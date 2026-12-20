@@ -298,7 +298,7 @@ export function JuzDetailDrawer({
               )}
             </div>
 
-            {!assignment.completed && !isMine && !currentReader.remindersMuted && (
+            {!assignment.completed && isAdmin && !isMine && !currentReader.remindersMuted && currentReader.phone && (
               <div className="drawer-reminder-box">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--amber)', fontWeight: 700, fontSize: 'var(--text-sm)' }}>
                   <Bell size={15} />

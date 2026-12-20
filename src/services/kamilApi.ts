@@ -15,6 +15,7 @@ interface DbProfile {
   id: string;
   name: string;
   phone: string;
+  contact_email: string;
   reminders_muted: boolean;
   email_opt_in: boolean | null;
   push_opt_in: boolean | null;
@@ -113,9 +114,7 @@ export async function fetchWorkspaceData(): Promise<{
     await Promise.all([
       supabase.from('kamil_communities').select('*').order('created_at', { ascending: false }),
       supabase.from('kamil_members').select('community_id, user_id, role'),
-      supabase
-        .from('kamil_profiles')
-        .select('id, name, phone, reminders_muted, email_opt_in, push_opt_in, created_at'),
+      supabase.rpc('kamil_get_visible_profiles'),
       supabase.from('kamil_juz_assignments').select('*').order('juz_number', { ascending: true }),
       supabase.from('kamil_logs').select('*').order('sent_at', { ascending: false }).limit(200),
       supabase.from('kamil_archived_rounds').select('*').order('closed_at', { ascending: false }),
@@ -138,6 +137,7 @@ export async function fetchWorkspaceData(): Promise<{
     id: p.id,
     name: p.name,
     phone: p.phone,
+    contactEmail: p.contact_email ?? '',
     remindersMuted: p.reminders_muted,
     emailOptIn: p.email_opt_in ?? true,
     pushOptIn: p.push_opt_in ?? true,
@@ -409,6 +409,7 @@ export async function apiUpdateProfile(
   patch: {
     name?: string;
     phone?: string;
+    contactEmail?: string;
     remindersMuted?: boolean;
     emailOptIn?: boolean;
     pushOptIn?: boolean;
@@ -417,6 +418,7 @@ export async function apiUpdateProfile(
   const dbPatch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (patch.name !== undefined) dbPatch.name = patch.name;
   if (patch.phone !== undefined) dbPatch.phone = patch.phone;
+  if (patch.contactEmail !== undefined) dbPatch.contact_email = patch.contactEmail;
   if (patch.remindersMuted !== undefined) dbPatch.reminders_muted = patch.remindersMuted;
   if (patch.emailOptIn !== undefined) dbPatch.email_opt_in = patch.emailOptIn;
   if (patch.pushOptIn !== undefined) dbPatch.push_opt_in = patch.pushOptIn;

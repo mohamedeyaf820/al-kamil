@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { BellRing, CheckCircle2, HandHeart } from 'lucide-react';
+import { BellRing, CheckCircle2, HandHeart, Phone } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { ClaimJuzModal } from './components/ClaimJuzModal';
 import { CloseRoundModal } from './components/CloseRoundModal';
@@ -57,6 +57,12 @@ import {
   getUserRole,
   isCommunityAdmin,
 } from './utils/permissions';
+import {
+  COUNTRY_CODES,
+  DEFAULT_DIAL_CODE,
+  isValidE164,
+  normalizePhone,
+} from './utils/phone';
 import { evaluateReminders } from './utils/reminders';
 import { exportAppStateAsJson } from './utils/storage';
 
@@ -102,6 +108,9 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [clockTick, setClockTick] = useState(() => Date.now());
+  const [quickDialCode, setQuickDialCode] = useState(DEFAULT_DIAL_CODE);
+  const [quickPhoneLocal, setQuickPhoneLocal] = useState('');
+  const [savingQuickPhone, setSavingQuickPhone] = useState(false);
   const refreshTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback(
@@ -219,13 +228,18 @@ export function App() {
     if (!session?.user) return null;
     const found = users.find((u) => u.id === session.user.id);
     if (found) return found;
+    const rawEmail = session.user.email ?? '';
+    const isSyntheticEmail = rawEmail.toLowerCase().endsWith('@phone.alkamil.app');
     return {
       id: session.user.id,
       name:
         (session.user.user_metadata?.full_name as string | undefined) ||
-        session.user.email?.split('@')[0] ||
+        (isSyntheticEmail ? undefined : rawEmail.split('@')[0]) ||
         'Lecteur',
       phone: (session.user.user_metadata?.phone as string | undefined) || '',
+      contactEmail:
+        (session.user.user_metadata?.contact_email as string | undefined) ||
+        (isSyntheticEmail ? '' : rawEmail),
       remindersMuted: false,
       emailOptIn: true,
       pushOptIn: true,
@@ -608,7 +622,10 @@ export function App() {
   );
 
   const handleUpdateUser = useCallback(
-    async (userId: string, patch: { name?: string; phone?: string; remindersMuted?: boolean }) => {
+    async (
+      userId: string,
+      patch: { name?: string; phone?: string; contactEmail?: string; remindersMuted?: boolean }
+    ) => {
       try {
         await apiUpdateProfile(userId, patch);
         await refreshData(true);
@@ -618,6 +635,30 @@ export function App() {
       }
     },
     [refreshData, showToast]
+  );
+
+  const handleSaveQuickPhone = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!currentUser) return;
+      const e164 = normalizePhone(quickDialCode, quickPhoneLocal);
+      if (!isValidE164(e164)) {
+        showToast('Numéro de téléphone invalide (ex: 77 123 45 67).', 'error');
+        return;
+      }
+      setSavingQuickPhone(true);
+      try {
+        await apiUpdateProfile(currentUser.id, { phone: e164 });
+        setQuickPhoneLocal('');
+        await refreshData(true);
+        showToast('Numéro WhatsApp enregistré.', 'gold');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      } finally {
+        setSavingQuickPhone(false);
+      }
+    },
+    [currentUser, quickDialCode, quickPhoneLocal, refreshData, showToast]
   );
 
   const handleToggleUserMute = useCallback(
@@ -772,10 +813,57 @@ export function App() {
     );
   }
 
+  const missingPhoneBanner =
+    !dataLoading && currentUser && !currentUser.phone ? (
+      <div className="phone-prompt-banner" role="region" aria-label="Ajouter un numéro WhatsApp">
+        <div className="notice-left">
+          <Phone size={18} style={{ flexShrink: 0 }} />
+          <div className="phone-prompt-text">
+            <strong>Ajoute ton numéro WhatsApp pour recevoir les rappels de lecture</strong>
+            <span>Obligatoire pour les nouveaux rappels. Visible uniquement par toi et tes Admins.</span>
+          </div>
+        </div>
+        <form className="phone-prompt-form" onSubmit={(e) => void handleSaveQuickPhone(e)}>
+          <div className="phone-input-group">
+            <select
+              className="select phone-dial-select"
+              aria-label="Indicatif pays"
+              value={quickDialCode}
+              onChange={(e) => setQuickDialCode(e.target.value)}
+            >
+              {COUNTRY_CODES.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.short}
+                </option>
+              ))}
+            </select>
+            <input
+              type="tel"
+              className="input"
+              aria-label="Numéro WhatsApp"
+              placeholder="77 123 45 67"
+              value={quickPhoneLocal}
+              onChange={(e) => setQuickPhoneLocal(e.target.value)}
+              autoComplete="tel-national"
+              required
+            />
+          </div>
+          <button type="submit" className="btn-amber btn-sm" disabled={savingQuickPhone}>
+            {savingQuickPhone ? 'Enregistrement...' : 'Enregistrer'}
+          </button>
+        </form>
+      </div>
+    ) : null;
+
   // --- Screen 2: Multi-Community Hub ---
   if (!activeCommunity || !evaluation) {
     return (
       <>
+        {missingPhoneBanner && (
+          <div className="container" style={{ paddingTop: 16 }}>
+            {missingPhoneBanner}
+          </div>
+        )}
         <CommunitiesHub
           currentUser={currentUser}
           communities={communities}
@@ -851,6 +939,7 @@ export function App() {
 
       <main className="main-content">
         <div className="container">
+          {missingPhoneBanner}
           <CycleBanner
             communityName={activeCommunity.name}
             communityCode={activeCommunity.code}
@@ -1098,7 +1187,7 @@ export function App() {
       />
 
       <SettingsModal
-        key={`settings-${settingsOpen}-${activeCommunity.name}-${currentUser.name}-${currentUser.phone}`}
+        key={`settings-${settingsOpen}-${activeCommunity.name}-${currentUser.name}-${currentUser.phone}-${currentUser.contactEmail}`}
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         communityName={activeCommunity.name}
@@ -1106,9 +1195,11 @@ export function App() {
         isAdmin={currentUserIsAdmin}
         currentUserName={currentUser.name}
         currentUserPhone={currentUser.phone}
-        currentUserEmail={session.user.email ?? ''}
+        currentUserEmail={currentUser.contactEmail}
         onUpdateCommunityName={(name) => void handleUpdateSettings({ name })}
-        onUpdateMyProfile={(name, phone) => void handleUpdateUser(currentUser.id, { name, phone })}
+        onUpdateMyProfile={(name, phone, contactEmail) =>
+          void handleUpdateUser(currentUser.id, { name, phone, contactEmail })
+        }
         onCopyCode={() =>
           handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
         }

@@ -361,20 +361,18 @@ export function RemindersView({
                       {isOpen && <p className="reminder-preview">{cand.whatsappMessage}</p>}
 
                       <div className="reminder-actions">
-                        <a
-                          href={buildWhatsAppUrl(cand.user.phone, cand.whatsappMessage)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn-whatsapp btn-sm"
-                          onClick={() => {
-                            if (isAdmin || cand.user.id === currentUserId) {
-                              onLogReminder(cand.user, cand.pendingJuz, 'whatsapp');
-                            }
-                          }}
-                        >
-                          <MessageCircle size={14} />
-                          <span>WhatsApp</span>
-                        </a>
+                        {(isAdmin || cand.user.id === currentUserId) && cand.user.phone && (
+                          <a
+                            href={buildWhatsAppUrl(cand.user.phone, cand.whatsappMessage)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn-whatsapp btn-sm"
+                            onClick={() => onLogReminder(cand.user, cand.pendingJuz, 'whatsapp')}
+                          >
+                            <MessageCircle size={14} />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
 
                         <button
                           type="button"

@@ -11,6 +11,7 @@ export interface UserProfile {
   id: string;
   name: string;
   phone: string;
+  contactEmail: string;
   remindersMuted: boolean;
   emailOptIn: boolean;
   pushOptIn: boolean;

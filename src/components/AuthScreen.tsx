@@ -2,6 +2,13 @@ import { useState } from 'react';
 import { ArrowRight, Eye, EyeOff, KeyRound, MailCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { translateAuthError } from '../utils/authErrors';
+import {
+  COUNTRY_CODES,
+  DEFAULT_DIAL_CODE,
+  isValidE164,
+  normalizePhone,
+  phoneToAuthEmail,
+} from '../utils/phone';
 
 interface AuthScreenProps {
   onAuthSuccess?: () => void;
@@ -9,8 +16,10 @@ interface AuthScreenProps {
 
 export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
   const [mode, setMode] = useState<'login' | 'signup' | 'reset'>('login');
+  const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('phone');
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [dialCode, setDialCode] = useState(DEFAULT_DIAL_CODE);
+  const [phoneInput, setPhoneInput] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -30,12 +39,12 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
     setInfoMessage('');
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setError('Entrez une adresse email valide.');
-      return;
-    }
 
     if (mode === 'reset') {
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        setError('Entrez une adresse email valide pour recevoir le lien.');
+        return;
+      }
       setLoading(true);
       const { error: resetErr } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
         redirectTo: window.location.origin,
@@ -45,9 +54,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
         setError(translateAuthError(resetErr.message));
         return;
       }
-      setInfoMessage(
-        'Un email de réinitialisation vient d’être envoyé si ce compte existe.'
-      );
+      setInfoMessage('Un email de réinitialisation a été envoyé si ce compte existe.');
       return;
     }
 
@@ -62,15 +69,25 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
         setError('Entrez votre prénom ou nom (au moins 2 caractères).');
         return;
       }
+      const e164 = normalizePhone(dialCode, phoneInput);
+      if (!isValidE164(e164)) {
+        setError('Entrez un numéro WhatsApp valide (ex : 77 123 45 67).');
+        return;
+      }
+      if (cleanEmail && !cleanEmail.includes('@')) {
+        setError('Adresse email facultative invalide.');
+        return;
+      }
 
       setLoading(true);
       const { data, error: signUpErr } = await supabase.auth.signUp({
-        email: cleanEmail,
+        email: phoneToAuthEmail(e164),
         password,
         options: {
           data: {
             full_name: cleanName,
-            phone: phone.trim(),
+            phone: e164,
+            contact_email: cleanEmail,
           },
         },
       });
@@ -85,18 +102,44 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
         onAuthSuccess?.();
       } else {
         setInfoMessage(
-          'Compte créé ! Vérifie ta boîte email pour confirmer ton inscription, puis connecte-toi.'
+          "Compte créé, mais la confirmation d'email est encore activée dans Supabase Auth. Désactive « Confirm email » dans Supabase → Authentication → Providers → Email pour activer la connexion immédiate par téléphone."
         );
         setMode('login');
+        setLoginMethod('phone');
         setPassword('');
       }
       return;
     }
 
-    // Login
+    // Login mode
+    if (loginMethod === 'email') {
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        setError('Entrez une adresse email valide.');
+        return;
+      }
+      setLoading(true);
+      const { data, error: signInErr } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+      setLoading(false);
+      if (signInErr) {
+        setError(translateAuthError(signInErr.message));
+        return;
+      }
+      if (data.session) onAuthSuccess?.();
+      return;
+    }
+
+    const e164 = normalizePhone(dialCode, phoneInput);
+    if (!isValidE164(e164)) {
+      setError('Entrez un numéro WhatsApp valide.');
+      return;
+    }
+
     setLoading(true);
     const { data, error: signInErr } = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
+      email: phoneToAuthEmail(e164),
       password,
     });
     setLoading(false);
@@ -106,9 +149,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
       return;
     }
 
-    if (data.session) {
-      onAuthSuccess?.();
-    }
+    if (data.session) onAuthSuccess?.();
   };
 
   return (
@@ -140,9 +181,9 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
 
         <p className="auth-desc">
           {mode === 'signup'
-            ? 'Crée ton compte sécurisé pour rejoindre ou créer une communauté de Khatm.'
+            ? 'Crée ton compte avec ton numéro WhatsApp pour rejoindre un Khatm et recevoir les rappels.'
             : mode === 'reset'
-            ? 'Entre ton email pour recevoir un lien de réinitialisation.'
+            ? 'Entre l’email associé à ton compte pour recevoir un lien de réinitialisation.'
             : 'Connecte-toi pour suivre tes juz, valider ta lecture et recevoir tes rappels.'}
         </p>
 
@@ -173,62 +214,88 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
 
         <form onSubmit={handleSubmit} className="auth-form">
           {mode === 'signup' && (
-            <div className="form-row">
-              <div className="form-field">
-                <label htmlFor="auth-name" className="form-label">
-                  Prénom / Nom
-                </label>
-                <input
-                  id="auth-name"
-                  type="text"
-                  className="input input-lg"
-                  placeholder="Ex : Ahmed"
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setError('');
-                  }}
-                  autoComplete="name"
-                  required
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="auth-phone" className="form-label">
-                  WhatsApp (optionnel)
-                </label>
-                <input
-                  id="auth-phone"
-                  type="tel"
-                  className="input input-lg"
-                  placeholder="+221 77 000 00 00"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  autoComplete="tel"
-                />
-              </div>
+            <div className="form-field">
+              <label htmlFor="auth-name" className="form-label">
+                Prénom / Nom
+              </label>
+              <input
+                id="auth-name"
+                type="text"
+                className="input input-lg"
+                placeholder="Ex : Ahmed"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setError('');
+                }}
+                autoComplete="name"
+                required
+              />
             </div>
           )}
 
-          <div className="form-field">
-            <label htmlFor="auth-email" className="form-label">
-              Adresse email
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              className="input input-lg"
-              placeholder="toi@exemple.com"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                setError('');
-              }}
-              autoComplete="email"
-              required
-              autoFocus
-            />
-          </div>
+          {(mode === 'signup' || (mode === 'login' && loginMethod === 'phone')) && (
+            <div className="form-field">
+              <label htmlFor="auth-phone" className="form-label">
+                Numéro WhatsApp
+              </label>
+              <div className="phone-input-group">
+                <select
+                  aria-label="Indicatif pays"
+                  className="select input-lg phone-dial-select tabular"
+                  value={dialCode}
+                  onChange={(e) => setDialCode(e.target.value)}
+                >
+                  {COUNTRY_CODES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.short}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  id="auth-phone"
+                  type="tel"
+                  className="input input-lg tabular"
+                  placeholder="77 123 45 67"
+                  value={phoneInput}
+                  onChange={(e) => {
+                    setPhoneInput(e.target.value);
+                    setError('');
+                  }}
+                  autoComplete="tel-national"
+                  required
+                  autoFocus
+                />
+              </div>
+              {mode === 'signup' && (
+                <span className="setting-hint">
+                  Obligatoire pour recevoir les rappels de tes juz. Visible uniquement par toi et les admins.
+                </span>
+              )}
+            </div>
+          )}
+
+          {(mode === 'reset' || (mode === 'login' && loginMethod === 'email')) && (
+            <div className="form-field">
+              <label htmlFor="auth-email" className="form-label">
+                Adresse email
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                className="input input-lg"
+                placeholder="toi@exemple.com"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setError('');
+                }}
+                autoComplete="email"
+                required
+                autoFocus
+              />
+            </div>
+          )}
 
           {mode !== 'reset' && (
             <div className="form-field">
@@ -261,6 +328,26 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             </div>
           )}
 
+          {mode === 'signup' && (
+            <div className="form-field">
+              <label htmlFor="auth-contact-email" className="form-label">
+                Email (facultatif)
+              </label>
+              <input
+                id="auth-contact-email"
+                type="email"
+                className="input input-lg"
+                placeholder="Optionnel (ex : toi@exemple.com)"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setError('');
+                }}
+                autoComplete="email"
+              />
+            </div>
+          )}
+
           {infoMessage && (
             <div className="auth-info-box" role="status">
               <MailCheck size={17} style={{ flexShrink: 0 }} />
@@ -268,7 +355,11 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             </div>
           )}
 
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
 
           <button
             type="submit"
@@ -297,8 +388,30 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             )}
           </button>
 
-          <div style={{ textAlign: 'center', marginTop: 12 }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 4,
+              marginTop: 12,
+            }}
+          >
             {mode === 'login' && (
+              <button
+                type="button"
+                className="text-link-btn"
+                onClick={() => {
+                  setLoginMethod((prev) => (prev === 'phone' ? 'email' : 'phone'));
+                  setError('');
+                }}
+              >
+                {loginMethod === 'phone'
+                  ? 'Se connecter avec un email (ancien compte)'
+                  : 'Se connecter avec un numéro'}
+              </button>
+            )}
+            {mode === 'login' && loginMethod === 'email' && (
               <button
                 type="button"
                 className="text-link-btn"
@@ -311,7 +424,10 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
               <button
                 type="button"
                 className="text-link-btn"
-                onClick={() => switchMode('login')}
+                onClick={() => {
+                  setLoginMethod('email');
+                  switchMode('login');
+                }}
               >
                 Retour à la connexion
               </button>
@@ -320,7 +436,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
         </form>
 
         <p className="auth-security-note">
-          Authentification sécurisée par Supabase · Tes validations sont protégées et verrouillées côté serveur.
+          Authentification sécurisée par Supabase · Numéro protégé et visible uniquement par toi et les admins.
         </p>
       </div>
     </div>

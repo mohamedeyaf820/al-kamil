@@ -3429,6 +3429,73 @@ a {
   }
 }
 
+/* Phone Input Group & Missing Phone Prompt Banner */
+.phone-input-group {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.phone-dial-select {
+  width: 112px;
+  flex-shrink: 0;
+  padding-right: 6px;
+}
+
+.phone-input-group .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-prompt-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-md);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: #6f3304;
+}
+
+.phone-prompt-text strong {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+.phone-prompt-text span {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.9;
+}
+
+.phone-prompt-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.phone-prompt-form .phone-input-group {
+  min-width: 240px;
+}
+
+@media (max-width: 600px) {
+  .phone-prompt-form {
+    width: 100%;
+  }
+  .phone-prompt-form .phone-input-group {
+    width: 100%;
+    min-width: 0;
+  }
+  .phone-prompt-form .btn-amber {
+    width: 100%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

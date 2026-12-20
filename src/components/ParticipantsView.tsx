@@ -315,17 +315,13 @@ export function ParticipantsView({
                       </button>
                     )}
 
-                    {hasJuz && !allDone && !user.remindersMuted && (
+                    {hasJuz && !allDone && !user.remindersMuted && (isAdmin || user.id === currentUserId) && user.phone && (
                       <a
                         href={buildWhatsAppUrl(user.phone, waMsg)}
                         target="_blank"
                         rel="noreferrer"
                         className="btn-whatsapp btn-sm"
-                        onClick={() => {
-                          if (isAdmin || user.id === currentUserId) {
-                            onLogReminder(user, pendingNums, 'whatsapp');
-                          }
-                        }}
+                        onClick={() => onLogReminder(user, pendingNums, 'whatsapp')}
                       >
                         <MessageCircle size={14} />
                         <span>Relancer</span>

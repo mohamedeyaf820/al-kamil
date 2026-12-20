@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Copy, Download, LogOut, ShieldCheck, UserRound, X } from 'lucide-react';
+import { COUNTRY_CODES, isValidE164, normalizePhone, splitDialCode } from '../utils/phone';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -11,7 +12,7 @@ interface SettingsModalProps {
   currentUserPhone: string;
   currentUserEmail: string;
   onUpdateCommunityName: (name: string) => void;
-  onUpdateMyProfile: (name: string, phone: string) => void;
+  onUpdateMyProfile: (name: string, phone: string, contactEmail: string) => void;
   onCopyCode: () => void;
   onExportJson: () => void;
   onLogout: () => void;
@@ -32,9 +33,13 @@ export function SettingsModal({
   onExportJson,
   onLogout,
 }: SettingsModalProps) {
+  const parsed = splitDialCode(currentUserPhone);
   const [nameDraft, setNameDraft] = useState(communityName);
   const [myName, setMyName] = useState(currentUserName);
-  const [myPhone, setMyPhone] = useState(currentUserPhone);
+  const [dialCode, setDialCode] = useState(parsed.dialCode);
+  const [myPhoneLocal, setMyPhoneLocal] = useState(parsed.local);
+  const [myEmail, setMyEmail] = useState(currentUserEmail);
+  const [profileError, setProfileError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -63,7 +68,6 @@ export function SettingsModal({
             </h2>
             <p className="modal-sub">
               Rôle dans ce Khatm : <strong>{isAdmin ? 'Admin' : 'Invité'}</strong>
-              {currentUserEmail ? ` · ${currentUserEmail}` : ''}
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer">
@@ -71,54 +75,109 @@ export function SettingsModal({
           </button>
         </div>
 
-        {/* Own profile */}
         <form
           className="settings-section-card"
           onSubmit={(e) => {
             e.preventDefault();
-            if (myName.trim().length >= 2) {
-              onUpdateMyProfile(myName.trim(), myPhone.trim());
+            setProfileError('');
+            if (myName.trim().length < 2) {
+              setProfileError('Entre un nom d’au moins 2 caractères.');
+              return;
             }
+            const e164 = normalizePhone(dialCode, myPhoneLocal);
+            if (!isValidE164(e164)) {
+              setProfileError('Numéro WhatsApp obligatoire et invalide (ex : 77 123 45 67).');
+              return;
+            }
+            const cleanEmail = myEmail.trim().toLowerCase();
+            if (cleanEmail && !cleanEmail.includes('@')) {
+              setProfileError('Adresse email facultative invalide.');
+              return;
+            }
+            onUpdateMyProfile(myName.trim(), e164, cleanEmail);
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <UserRound size={16} color="var(--emerald)" />
             <strong>Mon profil</strong>
           </div>
-          <div className="form-row">
-            <div className="form-field" style={{ marginBottom: 8 }}>
-              <label htmlFor="my-name-input" className="form-label">
-                Nom affiché
-              </label>
-              <input
-                id="my-name-input"
-                type="text"
-                className="input"
-                value={myName}
-                onChange={(e) => setMyName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="form-field" style={{ marginBottom: 8 }}>
-              <label htmlFor="my-phone-input" className="form-label">
-                WhatsApp
-              </label>
+
+          <div className="form-field" style={{ marginBottom: 10 }}>
+            <label htmlFor="my-name-input" className="form-label">
+              Nom affiché
+            </label>
+            <input
+              id="my-name-input"
+              type="text"
+              className="input"
+              value={myName}
+              onChange={(e) => {
+                setMyName(e.target.value);
+                setProfileError('');
+              }}
+              required
+            />
+          </div>
+
+          <div className="form-field" style={{ marginBottom: 10 }}>
+            <label htmlFor="my-phone-input" className="form-label">
+              Numéro WhatsApp (obligatoire)
+            </label>
+            <div className="phone-input-group">
+              <select
+                aria-label="Indicatif pays"
+                className="select phone-dial-select tabular"
+                value={dialCode}
+                onChange={(e) => setDialCode(e.target.value)}
+              >
+                {COUNTRY_CODES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.short}
+                  </option>
+                ))}
+              </select>
               <input
                 id="my-phone-input"
                 type="tel"
-                className="input"
-                placeholder="+221 77 000 00 00"
-                value={myPhone}
-                onChange={(e) => setMyPhone(e.target.value)}
+                className="input tabular"
+                placeholder="77 123 45 67"
+                value={myPhoneLocal}
+                onChange={(e) => {
+                  setMyPhoneLocal(e.target.value);
+                  setProfileError('');
+                }}
+                required
               />
             </div>
+            <span className="setting-hint">
+              Visible uniquement par toi et les admins de tes Khatms.
+            </span>
           </div>
+
+          <div className="form-field" style={{ marginBottom: 10 }}>
+            <label htmlFor="my-email-input" className="form-label">
+              Email (facultatif)
+            </label>
+            <input
+              id="my-email-input"
+              type="email"
+              className="input"
+              placeholder="Optionnel"
+              value={myEmail}
+              onChange={(e) => {
+                setMyEmail(e.target.value);
+                setProfileError('');
+              }}
+            />
+          </div>
+
+          {profileError && <p className="form-error" style={{ marginBottom: 8 }}>{profileError}</p>}
+
           <button type="submit" className="btn-primary btn-sm">
             Enregistrer mon profil
           </button>
         </form>
 
-        {/* Admin-only Community management */}
         {isAdmin ? (
           <form
             className="form-field"

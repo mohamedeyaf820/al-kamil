@@ -1,13 +1,18 @@
 export function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('invalid login credentials')) {
-    return 'Email ou mot de passe incorrect.';
+    return 'Numéro / email ou mot de passe incorrect.';
   }
   if (lower.includes('email not confirmed')) {
-    return 'Confirme d’abord ton adresse email via le lien reçu dans ta boîte mail.';
+    return 'La confirmation d’email est encore active dans Supabase. Désactive « Confirm email » dans Authentication → Providers → Email ou valide le lien reçu.';
   }
-  if (lower.includes('user already registered') || lower.includes('already been registered')) {
-    return 'Un compte existe déjà avec cet email. Connecte-toi plutôt.';
+  if (
+    lower.includes('user already registered') ||
+    lower.includes('already been registered') ||
+    lower.includes('idx_kamil_profiles_phone_unique') ||
+    lower.includes('duplicate key')
+  ) {
+    return 'Un compte existe déjà avec ce numéro de téléphone.';
   }
   if (lower.includes('password should be at least')) {
     return 'Le mot de passe doit contenir au moins 6 caractères.';
