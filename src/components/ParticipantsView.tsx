@@ -1,0 +1,326 @@
+import { useState } from 'react';
+import {
+  BellOff,
+  Check,
+  CheckCircle2,
+  Clock,
+  Lock,
+  MessageCircle,
+  Pencil,
+  Plus,
+  ShieldCheck,
+} from 'lucide-react';
+import { getJuzMeta } from '../data/juzCatalog';
+import type { Community, JuzAssignment, ReminderStage, UserProfile } from '../types/kamil';
+import {
+  canUncheckJuzDirect,
+  canValidateJuz,
+  isCommunityAdmin,
+} from '../utils/permissions';
+import { buildPersonalReminderMessage, buildWhatsAppUrl } from '../utils/reminders';
+
+interface ParticipantsViewProps {
+  community: Community;
+  users: UserProfile[];
+  currentUserId: string;
+  isAdmin: boolean;
+  assignments: JuzAssignment[];
+  communityName: string;
+  weekId: string;
+  durationDays: number;
+  stage: ReminderStage;
+  onToggleComplete: (juzNumber: number) => void;
+  onLockedAttempt: (juzNumber: number, ownerName: string, isCompleted: boolean) => void;
+  onToggleAdminRole: (userId: string) => void;
+  onAddJuzForUser: (userId: string) => void;
+  onOpenClaimModal: () => void;
+  onUpdateUser: (userId: string, patch: { phone?: string; remindersMuted?: boolean }) => void;
+  onLogReminder: (user: UserProfile, pendingJuz: number[], channel: 'whatsapp') => void;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+export function ParticipantsView({
+  community,
+  users,
+  currentUserId,
+  isAdmin,
+  assignments,
+  communityName,
+  weekId,
+  durationDays,
+  stage,
+  onToggleComplete,
+  onLockedAttempt,
+  onToggleAdminRole,
+  onAddJuzForUser,
+  onOpenClaimModal,
+  onUpdateUser,
+  onLogReminder,
+}: ParticipantsViewProps) {
+  const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
+  const [phoneDraft, setPhoneDraft] = useState('');
+
+  const availableCount = assignments.filter((a) => !a.userId).length;
+
+  const data = [...users]
+    .sort((a, b) => {
+      if (a.id === currentUserId) return -1;
+      if (b.id === currentUserId) return 1;
+      return a.name.localeCompare(b.name, 'fr');
+    })
+    .map((user) => {
+      const userJuz = assignments
+        .filter((a) => a.userId === user.id)
+        .sort((a, b) => a.juzNumber - b.juzNumber);
+      const completed = userJuz.filter((a) => a.completed);
+      const pending = userJuz.filter((a) => !a.completed);
+      return { user, userJuz, completed, pending };
+    })
+    .filter((entry) => entry.userJuz.length > 0);
+
+  return (
+    <section aria-label="Lecteurs de la communauté">
+      <div className="section-header">
+        <div>
+          <h2 className="section-title">Lecteurs et rôles</h2>
+          <p className="section-desc">
+            Chaque lecteur valide ses propres juz. Les juz validés sont verrouillés : personne d'autre ne peut les décocher.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={onOpenClaimModal}
+          disabled={availableCount === 0}
+        >
+          <Plus size={16} />
+          <span>{isAdmin ? 'Attribuer des juz' : 'Prendre mes juz'}</span>
+        </button>
+      </div>
+
+      {data.length === 0 ? (
+        <div className="panel empty-state">
+          <strong>Aucun lecteur pour ce tour</strong>
+          <span>Prenez un premier juz pour lancer la semaine.</span>
+        </div>
+      ) : (
+        <div className="participants-grid">
+          {data.map(({ user, userJuz, completed, pending }) => {
+            const pct = Math.round((completed.length / userJuz.length) * 100);
+            const allDone = pending.length === 0;
+            const pendingNums = pending.map((a) => a.juzNumber);
+            const memberIsAdmin = isCommunityAdmin(community, user.id);
+            const isCreator = community.createdByUserId === user.id;
+            const canEditThisUser = user.id === currentUserId || isAdmin;
+            const waMsg = !allDone
+              ? buildPersonalReminderMessage(
+                  user.name,
+                  pendingNums,
+                  communityName,
+                  weekId,
+                  durationDays,
+                  stage === 'none' ? 'pending' : stage
+                )
+              : '';
+
+            return (
+              <article
+                key={user.id}
+                className={`participant-card ${allDone ? 'is-all-done' : ''}`}
+              >
+                <div className="participant-top">
+                  <div className="participant-identity">
+                    <span className={`reader-avatar is-lg ${allDone ? 'is-gold' : ''}`}>
+                      {getInitials(user.name)}
+                    </span>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                        <h3 className="participant-name">
+                          {user.name}
+                          {user.id === currentUserId ? ' (moi)' : ''}
+                        </h3>
+                        <span className={`role-tag is-compact ${memberIsAdmin ? 'is-admin' : 'is-guest'}`}>
+                          {memberIsAdmin && <ShieldCheck size={11} />}
+                          <span>{isCreator ? 'Admin créateur' : memberIsAdmin ? 'Admin' : 'Invité'}</span>
+                        </span>
+                      </div>
+                      <div className="participant-meta tabular">
+                        {completed.length} / {userJuz.length} validé{completed.length > 1 ? 's' : ''} · {pct} %
+                      </div>
+                    </div>
+                  </div>
+
+                  {availableCount > 0 && canEditThisUser && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => onAddJuzForUser(user.id)}
+                    >
+                      <Plus size={14} />
+                      <span>Ajouter</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="progress-bar-track" aria-hidden="true">
+                  <div
+                    className={`progress-bar-fill ${allDone ? 'is-gold' : ''}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+
+                <div className="participant-juz-list">
+                  {userJuz.map((a) => {
+                    const meta = getJuzMeta(a.juzNumber);
+                    const canToggle =
+                      canValidateJuz(a, currentUserId, isAdmin) ||
+                      canUncheckJuzDirect(a, currentUserId);
+                    const isLocked = !canToggle;
+
+                    return (
+                      <div
+                        key={a.juzNumber}
+                        className={`participant-juz-row ${a.completed ? 'is-done' : ''}`}
+                      >
+                        <div className="participant-juz-left">
+                          <button
+                            type="button"
+                            className={`juz-check ${a.completed ? 'is-checked' : ''} ${
+                              isLocked ? 'is-locked' : ''
+                            }`}
+                            onClick={() => {
+                              if (isLocked) {
+                                onLockedAttempt(a.juzNumber, user.name, a.completed);
+                              } else {
+                                onToggleComplete(a.juzNumber);
+                              }
+                            }}
+                            aria-label={
+                              isLocked
+                                ? `Verrouillé : juz ${a.juzNumber} de ${user.name}`
+                                : `Valider le juz ${a.juzNumber}`
+                            }
+                            aria-pressed={a.completed}
+                          >
+                            {a.completed ? (
+                              <Check size={15} strokeWidth={3} />
+                            ) : isLocked ? (
+                              <Lock size={12} />
+                            ) : (
+                              <Check size={15} strokeWidth={3} />
+                            )}
+                          </button>
+                          <div>
+                            <div className="participant-juz-title tabular">
+                              Juz {a.juzNumber}{' '}
+                              <span className="arabic-inline" lang="ar" style={{ marginLeft: 8 }}>
+                                {meta.arabicName}
+                              </span>
+                            </div>
+                            <div className="participant-juz-sub">
+                              {meta.startRef} à {meta.endRef}
+                            </div>
+                          </div>
+                        </div>
+                        <span className={`juz-status-text ${a.completed ? 'is-done' : a.fridayConfirmed ? 'is-confirmed' : ''}`}>
+                          {a.completed ? 'Validé' : a.fridayConfirmed ? 'Confirmé' : 'À lire'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {editingPhoneId === user.id && canEditThisUser && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      type="tel"
+                      className="input"
+                      placeholder="+33 6 12 34 56 78"
+                      value={phoneDraft}
+                      onChange={(e) => setPhoneDraft(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      onClick={() => {
+                        onUpdateUser(user.id, { phone: phoneDraft.trim() });
+                        setEditingPhoneId(null);
+                      }}
+                    >
+                      OK
+                    </button>
+                  </div>
+                )}
+
+                <div className="participant-foot">
+                  {allDone ? (
+                    <span className="status-line is-ok">
+                      <CheckCircle2 size={15} />
+                      <span>Exempté · Tout validé</span>
+                    </span>
+                  ) : user.remindersMuted ? (
+                    <span className="status-line is-muted">
+                      <BellOff size={15} />
+                      <span>Rappels en pause</span>
+                    </span>
+                  ) : (
+                    <span className="status-line is-pending tabular">
+                      <Clock size={15} />
+                      <span>Reste : Juz {pendingNums.join(', ')}</span>
+                    </span>
+                  )}
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {isAdmin && !isCreator && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => onToggleAdminRole(user.id)}
+                      >
+                        <ShieldCheck size={13} />
+                        <span>{memberIsAdmin ? 'Retirer admin' : 'Nommer admin'}</span>
+                      </button>
+                    )}
+
+                    {canEditThisUser && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => {
+                          setEditingPhoneId(user.id);
+                          setPhoneDraft(user.phone);
+                        }}
+                      >
+                        <Pencil size={13} />
+                        <span>{user.phone ? 'Num.' : '+ WA'}</span>
+                      </button>
+                    )}
+
+                    {!allDone && !user.remindersMuted && (
+                      <a
+                        href={buildWhatsAppUrl(user.phone, waMsg)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-whatsapp btn-sm"
+                        onClick={() => onLogReminder(user, pendingNums, 'whatsapp')}
+                      >
+                        <MessageCircle size={14} />
+                        <span>Relancer</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,1133 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { BellRing, CheckCircle2, HandHeart } from 'lucide-react';
+import { AuthScreen } from './components/AuthScreen';
+import { ClaimJuzModal } from './components/ClaimJuzModal';
+import { CloseRoundModal } from './components/CloseRoundModal';
+import { CommunitiesHub } from './components/CommunitiesHub';
+import { CycleBanner } from './components/CycleBanner';
+import { HeaderBar } from './components/HeaderBar';
+import { HistoryView } from './components/HistoryView';
+import { JuzBoard } from './components/JuzBoard';
+import { JuzDetailDrawer } from './components/JuzDetailDrawer';
+import { NotificationsDrawer } from './components/NotificationsDrawer';
+import { ParticipantsView } from './components/ParticipantsView';
+import { RemindersView } from './components/RemindersView';
+import { SettingsModal } from './components/SettingsModal';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  apiAdminUndoValidation,
+  apiAssignUser,
+  apiClaimJuz,
+  apiCloseRound,
+  apiConfirmFriday,
+  apiCreateCommunity,
+  apiJoinByCode,
+  apiLogReminder,
+  apiMarkAllNotificationsRead,
+  apiMarkNotificationRead,
+  apiReleaseJuz,
+  apiSendNotifications,
+  apiToggleAdminRole,
+  apiToggleComplete,
+  apiUpdateCommunitySettings,
+  apiUpdateNote,
+  apiUpdateProfile,
+  fetchWorkspaceData,
+} from './services/kamilApi';
+import type {
+  ActiveTab,
+  AppNotification,
+  Community,
+  CommunityRulesPayload,
+  JuzFilter,
+  NextRoundStrategy,
+  ReminderSettings,
+  UserProfile,
+} from './types/kamil';
+import { translateAuthError } from './utils/authErrors';
+import { formatJuzList, getEffectiveNow } from './utils/cycle';
+import {
+  canAdminUndoValidation,
+  canEditJuzNote,
+  canReassignJuz,
+  canReleaseJuz,
+  canUncheckJuzDirect,
+  canValidateJuz,
+  getUserRole,
+  isCommunityAdmin,
+} from './utils/permissions';
+import { evaluateReminders } from './utils/reminders';
+import { exportAppStateAsJson } from './utils/storage';
+
+interface ToastItem {
+  id: string;
+  message: string;
+  tone?: 'default' | 'gold' | 'error';
+}
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function extractErrorMessage(err: unknown): string {
+  if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string') {
+    return translateAuthError(err.message);
+  }
+  return 'Une erreur est survenue. Réessaie.';
+}
+
+export function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [dataLoading, setDataLoading] = useState(false);
+
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
+  const [activeCommunityId, setActiveCommunityId] = useState<string | null>(null);
+  const [simulatedDayByComm, setSimulatedDayByComm] = useState<Record<string, number | null>>({});
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('board');
+  const [filter, setFilter] = useState<JuzFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [selectedJuzNumber, setSelectedJuzNumber] = useState<number | null>(null);
+  const [claimModal, setClaimModal] = useState<{ open: boolean; readerId: string | null }>({
+    open: false,
+    readerId: null,
+  });
+  const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [clockTick, setClockTick] = useState(() => Date.now());
+  const refreshTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback(
+    (message: string, tone: 'default' | 'gold' | 'error' = 'default') => {
+      const id = makeId('toast');
+      setToasts((prev) => [...prev.slice(-1), { id, message, tone }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3600);
+    },
+    []
+  );
+
+  // Listen to real Supabase Auth session
+  useEffect(() => {
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setSession(data.session ?? null);
+      setAuthReady(true);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (!nextSession) {
+        setUsers([]);
+        setCommunities([]);
+        setActiveCommunityId(null);
+        setSelectedJuzNumber(null);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  const refreshData = useCallback(
+    async (silent = false) => {
+      if (!session?.user) return;
+      if (!silent) setDataLoading(true);
+      try {
+        const res = await fetchWorkspaceData();
+        setUsers(res.users);
+        setCommunities(res.communities);
+        setNotifications(res.notifications);
+        setActiveCommunityId((prev) =>
+          prev && res.communities.some((c) => c.id === prev) ? prev : prev && res.communities.length === 0 ? null : prev
+        );
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      } finally {
+        if (!silent) setDataLoading(false);
+      }
+    },
+    [session, showToast]
+  );
+
+  // Initial load on sign-in
+  useEffect(() => {
+    if (!session?.user) return;
+    let active = true;
+    fetchWorkspaceData()
+      .then((res) => {
+        if (!active) return;
+        setUsers(res.users);
+        setCommunities(res.communities);
+        setNotifications(res.notifications);
+      })
+      .catch((err) => {
+        if (!active) return;
+        showToast(extractErrorMessage(err), 'error');
+      })
+      .finally(() => {
+        if (active) setDataLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session, showToast]);
+
+  // Realtime updates across devices
+  useEffect(() => {
+    if (!session?.user) return;
+
+    const scheduleRefresh = () => {
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = window.setTimeout(() => {
+        void refreshData(true);
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel('al-kamil-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'kamil_juz_assignments' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'kamil_communities' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'kamil_members' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'kamil_logs' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'kamil_notifications' }, scheduleRefresh)
+      .subscribe();
+
+    return () => {
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+      void supabase.removeChannel(channel);
+    };
+  }, [session, refreshData]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockTick(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const currentUser: UserProfile | null = useMemo(() => {
+    if (!session?.user) return null;
+    const found = users.find((u) => u.id === session.user.id);
+    if (found) return found;
+    return {
+      id: session.user.id,
+      name:
+        (session.user.user_metadata?.full_name as string | undefined) ||
+        session.user.email?.split('@')[0] ||
+        'Lecteur',
+      phone: (session.user.user_metadata?.phone as string | undefined) || '',
+      remindersMuted: false,
+      emailOptIn: true,
+      pushOptIn: true,
+      createdAt: session.user.created_at,
+    };
+  }, [session, users]);
+
+  const activeCommunity = useMemo(
+    () => communities.find((c) => c.id === activeCommunityId) ?? null,
+    [communities, activeCommunityId]
+  );
+
+  const simulatedDayOffset = activeCommunity ? (simulatedDayByComm[activeCommunity.id] ?? null) : null;
+
+  const usersById = useMemo(() => {
+    const map = new Map(users.map((u) => [u.id, u]));
+    if (currentUser && !map.has(currentUser.id)) map.set(currentUser.id, currentUser);
+    return map;
+  }, [users, currentUser]);
+
+  const currentUserIsAdmin = useMemo(
+    () => (activeCommunity && currentUser ? isCommunityAdmin(activeCommunity, currentUser.id) : false),
+    [activeCommunity, currentUser]
+  );
+
+  const currentUserRole = useMemo(
+    () => (activeCommunity && currentUser ? getUserRole(activeCommunity, currentUser.id) : 'guest'),
+    [activeCommunity, currentUser]
+  );
+
+  const effectiveNow = useMemo(() => {
+    if (!activeCommunity) return new Date(clockTick);
+    return getEffectiveNow(activeCommunity.currentWeekId, simulatedDayOffset, new Date(clockTick));
+  }, [activeCommunity, simulatedDayOffset, clockTick]);
+
+  const activeDayIndex = activeCommunity
+    ? simulatedDayOffset !== null
+      ? simulatedDayOffset
+      : effectiveNow.getDay()
+    : 0;
+
+  const evaluation = useMemo(() => {
+    if (!activeCommunity) return null;
+    return evaluateReminders(
+      activeCommunity.name,
+      users,
+      activeCommunity.assignments,
+      activeCommunity.reminderLogs,
+      activeCommunity.reminderSettings,
+      activeCommunity.currentWeekId,
+      activeCommunity.durationDays,
+      activeDayIndex
+    );
+  }, [activeCommunity, users, activeDayIndex]);
+
+  const unreadNotifCount = useMemo(
+    () => notifications.filter((n) => !n.readAt).length,
+    [notifications]
+  );
+
+  const handleCopyText = useCallback(
+    (text: string, feedback: string) => {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(text)
+          .then(() => showToast(feedback))
+          .catch(() => showToast('Copie impossible automatiquement.', 'error'));
+      } else {
+        showToast('Copie non prise en charge sur ce navigateur.', 'error');
+      }
+    },
+    [showToast]
+  );
+
+  const handleLogout = useCallback(async () => {
+    await supabase.auth.signOut();
+    showToast('Tu es déconnecté.');
+  }, [showToast]);
+
+  const handleSelectCommunity = useCallback((communityId: string) => {
+    setActiveCommunityId(communityId);
+    setActiveTab('board');
+    setFilter('all');
+    setSearchQuery('');
+    setSelectedJuzNumber(null);
+  }, []);
+
+  const handleCreateCommunity = useCallback(
+    async (payload: CommunityRulesPayload) => {
+      try {
+        const newId = await apiCreateCommunity(payload);
+        await refreshData(true);
+        setActiveCommunityId(newId);
+        setActiveTab('board');
+        setFilter('all');
+        showToast(`Khatm « ${payload.name} » créé avec tes règles. Tu es Admin.`, 'gold');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [refreshData, showToast]
+  );
+
+  const handleSendInAppNotifications = useCallback(
+    async (mode: 'pending' | 'all' | 'release_suggestion' | 'available_juz') => {
+      if (!activeCommunity || !currentUserIsAdmin) return;
+      try {
+        const sent = await apiSendNotifications(activeCommunity.id, mode);
+        await refreshData(true);
+        if (sent === 0) {
+          showToast('Aucun destinataire concerné pour cet envoi.');
+        } else {
+          showToast(`${sent} notification${sent > 1 ? 's' : ''} envoyée${sent > 1 ? 's' : ''} aux membres.`, 'gold');
+        }
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  const handleMarkNotifRead = useCallback(
+    async (id: string) => {
+      try {
+        await apiMarkNotificationRead(id);
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n))
+        );
+      } catch {
+        // Ignore silently
+      }
+    },
+    []
+  );
+
+  const handleMarkAllNotifRead = useCallback(async () => {
+    if (!currentUser) return;
+    try {
+      await apiMarkAllNotificationsRead(currentUser.id);
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })));
+      showToast('Toutes les notifications sont marquées comme lues.');
+    } catch (err) {
+      showToast(extractErrorMessage(err), 'error');
+    }
+  }, [currentUser, showToast]);
+
+  const handleOpenJuzFromNotif = useCallback(
+    (communityId: string, juzNumber: number | null, notifId: string) => {
+      void handleMarkNotifRead(notifId);
+      setActiveCommunityId(communityId);
+      setActiveTab('board');
+      if (juzNumber) setSelectedJuzNumber(juzNumber);
+    },
+    [handleMarkNotifRead]
+  );
+
+  const handleJoinByCode = useCallback(
+    async (code: string): Promise<string | null> => {
+      try {
+        const commId = await apiJoinByCode(code);
+        await refreshData(true);
+        handleSelectCommunity(commId);
+        showToast('Communauté rejointe en tant qu’invité.');
+        return null;
+      } catch (err) {
+        return extractErrorMessage(err);
+      }
+    },
+    [refreshData, handleSelectCommunity, showToast]
+  );
+
+  const handleLockedAttempt = useCallback(
+    (juzNumber: number, ownerName: string, isCompleted: boolean) => {
+      if (isCompleted) {
+        showToast(`Juz ${juzNumber} validé par ${ownerName} · Verrouillé.`);
+      } else {
+        showToast(`Juz ${juzNumber} réservé à ${ownerName}.`);
+      }
+    },
+    [showToast]
+  );
+
+  const handleToggleComplete = useCallback(
+    async (juzNumber: number) => {
+      if (!activeCommunity || !currentUser) return;
+      const target = activeCommunity.assignments.find((a) => a.juzNumber === juzNumber);
+      if (!target || !target.userId) return;
+      const ownerName = usersById.get(target.userId)?.name ?? 'ce lecteur';
+
+      if (target.completed) {
+        if (!canUncheckJuzDirect(target, currentUser.id)) {
+          showToast(`Juz ${juzNumber} validé par ${ownerName} · Verrouillé.`);
+          return;
+        }
+      } else if (!canValidateJuz(target, currentUser.id, currentUserIsAdmin)) {
+        showToast(`Seul ${ownerName} peut valider ce juz.`);
+        return;
+      }
+
+      const nextCompleted = !target.completed;
+      const nextTotal =
+        activeCommunity.assignments.filter((a) => a.completed).length + (nextCompleted ? 1 : -1);
+
+      try {
+        await apiToggleComplete(activeCommunity.id, juzNumber, nextCompleted);
+        await refreshData(true);
+        if (nextCompleted && nextTotal === 30) {
+          showToast('Alhamdulillah ! Les 30 juz sont tous validés.', 'gold');
+        } else if (nextCompleted) {
+          showToast(`Juz ${juzNumber} validé et verrouillé.`);
+        } else {
+          showToast(`Juz ${juzNumber} remis en cours.`);
+        }
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUser, currentUserIsAdmin, usersById, refreshData, showToast]
+  );
+
+  const handleAdminUndoValidation = useCallback(
+    async (juzNumber: number) => {
+      if (!activeCommunity || !currentUser) return;
+      const target = activeCommunity.assignments.find((a) => a.juzNumber === juzNumber);
+      if (!target || !canAdminUndoValidation(target, currentUser.id, currentUserIsAdmin)) return;
+      try {
+        await apiAdminUndoValidation(activeCommunity.id, juzNumber);
+        await refreshData(true);
+        showToast(`Validation du juz ${juzNumber} annulée et journalisée.`);
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUser, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  const handleToggleAdminRole = useCallback(
+    async (targetUserId: string) => {
+      if (!activeCommunity || !currentUserIsAdmin) return;
+      try {
+        const nextRole = await apiToggleAdminRole(activeCommunity.id, targetUserId);
+        await refreshData(true);
+        const name = usersById.get(targetUserId)?.name ?? 'Ce membre';
+        showToast(nextRole === 'admin' ? `${name} est maintenant admin.` : `${name} est maintenant invité.`);
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUserIsAdmin, usersById, refreshData, showToast]
+  );
+
+  const handleQuickTakeJuz = useCallback(
+    async (juzNumber: number) => {
+      if (!activeCommunity || !currentUser) return;
+      const target = activeCommunity.assignments.find((a) => a.juzNumber === juzNumber);
+      if (!target || target.userId) return;
+      const wasFreed = target.releasedForHelp;
+
+      try {
+        await apiClaimJuz(activeCommunity.id, [juzNumber], currentUser.id);
+        await refreshData(true);
+        showToast(
+          wasFreed
+            ? `Merci ${currentUser.name} ! Tu as repris le juz ${juzNumber}.`
+            : `${currentUser.name} a pris le juz ${juzNumber}.`,
+          wasFreed ? 'gold' : 'default'
+        );
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUser, refreshData, showToast]
+  );
+
+  const handleConfirmClaim = useCallback(
+    async (payload: { juzNumbers: number[]; userId: string }) => {
+      if (!activeCommunity) return;
+      try {
+        await apiClaimJuz(activeCommunity.id, payload.juzNumbers, payload.userId);
+        await refreshData(true);
+        const targetName = usersById.get(payload.userId)?.name ?? 'Lecteur';
+        showToast(`${targetName} a pris ${formatJuzList(payload.juzNumbers)}.`);
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, usersById, refreshData, showToast]
+  );
+
+  const handleAssignUser = useCallback(
+    async (juzNumber: number, userId: string) => {
+      if (!activeCommunity || !currentUser) return;
+      const existing = activeCommunity.assignments.find((a) => a.juzNumber === juzNumber);
+      if (!existing) return;
+
+      try {
+        if (existing.userId === null) {
+          await apiClaimJuz(activeCommunity.id, [juzNumber], userId);
+        } else {
+          if (!canReassignJuz(existing, currentUserIsAdmin)) {
+            showToast('Action réservée à l’admin ou juz déjà validé.', 'error');
+            return;
+          }
+          await apiAssignUser(activeCommunity.id, juzNumber, userId);
+        }
+        await refreshData(true);
+        const targetName = usersById.get(userId)?.name ?? 'Lecteur';
+        showToast(`Juz ${juzNumber} attribué à ${targetName}.`);
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUser, currentUserIsAdmin, usersById, refreshData, showToast]
+  );
+
+  const handleUpdateNote = useCallback(
+    async (juzNumber: number, note: string) => {
+      if (!activeCommunity || !currentUser) return;
+      const existing = activeCommunity.assignments.find((a) => a.juzNumber === juzNumber);
+      if (!existing || !canEditJuzNote(existing, currentUser.id, currentUserIsAdmin)) return;
+      try {
+        await apiUpdateNote(activeCommunity.id, juzNumber, note);
+        await refreshData(true);
+        showToast('Note enregistrée.');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUser, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  const handleConfirmFriday = useCallback(
+    async (juzNumber: number) => {
+      if (!activeCommunity) return;
+      try {
+        await apiConfirmFriday(activeCommunity.id, juzNumber);
+        await refreshData(true);
+        showToast(`Confirmé : le juz ${juzNumber} sera lu avant samedi.`);
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, refreshData, showToast]
+  );
+
+  const handleReleaseJuz = useCallback(
+    async (juzNumber: number, markForHelp: boolean) => {
+      if (!activeCommunity || !currentUser) return;
+      const target = activeCommunity.assignments.find((a) => a.juzNumber === juzNumber);
+      if (!target || !canReleaseJuz(target, currentUser.id, currentUserIsAdmin)) {
+        showToast('Ce juz est verrouillé et ne peut pas être libéré.', 'error');
+        return;
+      }
+      try {
+        await apiReleaseJuz(activeCommunity.id, juzNumber, markForHelp);
+        await refreshData(true);
+        showToast(
+          markForHelp
+            ? `Juz ${juzNumber} libéré et proposé aux lecteurs ayant déjà fini.`
+            : `Juz ${juzNumber} libéré.`
+        );
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUser, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  const handleUpdateUser = useCallback(
+    async (userId: string, patch: { name?: string; phone?: string; remindersMuted?: boolean }) => {
+      try {
+        await apiUpdateProfile(userId, patch);
+        await refreshData(true);
+        showToast('Profil mis à jour.');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [refreshData, showToast]
+  );
+
+  const handleToggleUserMute = useCallback(
+    async (userId: string) => {
+      const target = usersById.get(userId);
+      if (!target) return;
+      const nextMuted = !target.remindersMuted;
+      try {
+        await apiUpdateProfile(userId, { remindersMuted: nextMuted });
+        await refreshData(true);
+        showToast(
+          nextMuted ? `Rappels en pause pour ${target.name}.` : `Rappels réactivés pour ${target.name}.`
+        );
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [usersById, refreshData, showToast]
+  );
+
+  const handleLogReminder = useCallback(
+    async (
+      user: UserProfile,
+      pendingJuz: number[],
+      channel: 'whatsapp' | 'clipboard' | 'browser' | 'manual'
+    ) => {
+      if (!activeCommunity || !evaluation) return;
+      try {
+        await apiLogReminder(
+          activeCommunity.id,
+          activeCommunity.currentWeekId,
+          user,
+          pendingJuz,
+          channel,
+          evaluation.stage === 'release_suggestion'
+            ? 'friday'
+            : evaluation.stage === 'closing'
+            ? 'saturday'
+            : evaluation.stage === 'pending'
+            ? 'thursday'
+            : evaluation.stage === 'remind_all'
+            ? 'wednesday'
+            : 'general'
+        );
+        await refreshData(true);
+        if (channel === 'manual') showToast(`Rappel marqué pour ${user.name}.`);
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, evaluation, refreshData, showToast]
+  );
+
+  const handleUpdateSettings = useCallback(
+    async (patch: Partial<ReminderSettings> & { name?: string; durationDays?: number }) => {
+      if (!activeCommunity || !currentUserIsAdmin) return;
+      try {
+        await apiUpdateCommunitySettings(activeCommunity.id, patch);
+        await refreshData(true);
+        if (patch.name) showToast('Nom de la communauté mis à jour.');
+        else if (patch.durationDays) showToast('Durée du cycle mise à jour.');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  const handleTestBrowserNotification = useCallback(async () => {
+    if (!activeCommunity || !evaluation) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      showToast('Notifications non disponibles sur ce navigateur.');
+      return;
+    }
+    let permission = Notification.permission;
+    if (permission === 'default') permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+      new Notification(`Al-Kamil · ${activeCommunity.name}`, {
+        body: evaluation.candidates[0]
+          ? `Rappel pour ${evaluation.candidates[0].user.name} : juz ${evaluation.candidates[0].pendingJuz.join(', ')} avant samedi.`
+          : 'Tous les juz validés : aucun rappel nécessaire.',
+      });
+      showToast('Notification de test envoyée.');
+    } else {
+      showToast('Autorisez les notifications dans votre navigateur.');
+    }
+  }, [activeCommunity, evaluation, showToast]);
+
+  const handleConfirmCloseRound = useCallback(
+    async (strategy: NextRoundStrategy) => {
+      if (!activeCommunity || !currentUserIsAdmin) {
+        showToast('Seul l’admin peut clôturer le tour.', 'error');
+        return;
+      }
+      try {
+        const nextRound = await apiCloseRound(activeCommunity.id, strategy);
+        setSimulatedDayByComm((prev) => ({ ...prev, [activeCommunity.id]: null }));
+        await refreshData(true);
+        showToast(`Tour clôturé. Bienvenue au tour #${nextRound}.`, 'gold');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  // --- Missing config screen ---
+  if (!isSupabaseConfigured) {
+    return (
+      <div className="loading-screen">
+        <strong>Configuration Supabase requise</strong>
+        <span>Renseigne VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY dans le fichier .env.</span>
+      </div>
+    );
+  }
+
+  // --- Auth loading ---
+  if (!authReady) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner" />
+        <span>Vérification de la session...</span>
+      </div>
+    );
+  }
+
+  // --- Screen 1: Real Supabase Auth ---
+  if (!session || !currentUser) {
+    return (
+      <>
+        <AuthScreen />
+        {toasts.length > 0 && (
+          <div className="toast-container" aria-live="polite">
+            {toasts.map((t) => (
+              <div key={t.id} className={`toast ${t.tone === 'gold' ? 'is-gold' : ''}`}>
+                <CheckCircle2 size={16} color={t.tone === 'error' ? '#f87171' : '#6ED4AE'} />
+                <span>{t.message}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (dataLoading && communities.length === 0) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner" />
+        <span>Chargement de tes communautés...</span>
+      </div>
+    );
+  }
+
+  // --- Screen 2: Multi-Community Hub ---
+  if (!activeCommunity || !evaluation) {
+    return (
+      <>
+        <CommunitiesHub
+          currentUser={currentUser}
+          communities={communities}
+          unreadNotifCount={unreadNotifCount}
+          onOpenNotifications={() => setNotifDrawerOpen(true)}
+          onSelectCommunity={handleSelectCommunity}
+          onCreateCommunity={handleCreateCommunity}
+          onJoinByCode={handleJoinByCode}
+          onSwitchUser={() => void handleLogout()}
+          onCopyCode={(code) => handleCopyText(code, `Code « ${code} » copié.`)}
+        />
+        <NotificationsDrawer
+          isOpen={notifDrawerOpen}
+          onClose={() => setNotifDrawerOpen(false)}
+          notifications={notifications}
+          onMarkRead={(id) => void handleMarkNotifRead(id)}
+          onMarkAllRead={() => void handleMarkAllNotifRead()}
+          onOpenJuzFromNotif={handleOpenJuzFromNotif}
+        />
+        {toasts.length > 0 && (
+          <div className="toast-container" aria-live="polite">
+            {toasts.map((t) => (
+              <div key={t.id} className={`toast ${t.tone === 'gold' ? 'is-gold' : ''}`}>
+                <CheckCircle2 size={16} color={t.tone === 'error' ? '#f87171' : '#6ED4AE'} />
+                <span>{t.message}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // --- Screen 3: Active Kamil Community ---
+  const completedCount = activeCommunity.assignments.filter((a) => a.completed).length;
+  const assignedCount = activeCommunity.assignments.filter((a) => !!a.userId).length;
+  const availableCount = 30 - assignedCount;
+
+  const myAssignments = activeCommunity.assignments.filter((a) => a.userId === currentUser.id);
+  const myPending = myAssignments.filter((a) => !a.completed);
+  const myUnconfirmedFriday = myPending.filter((a) => a.fridayConfirmed !== true);
+  const myFinishedAll = myAssignments.length > 0 && myPending.length === 0;
+
+  const showReleaseQuestion =
+    evaluation.isReleaseSuggestionDay && myUnconfirmedFriday.length > 0;
+  const showSolidarityOffer =
+    evaluation.releasedForHelpJuz.length > 0 && (myFinishedAll || myAssignments.length === 0);
+
+  const selectedAssignment = selectedJuzNumber
+    ? activeCommunity.assignments.find((a) => a.juzNumber === selectedJuzNumber) ?? null
+    : null;
+
+  return (
+    <div className="app-shell has-bottom-nav">
+      <HeaderBar
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        communityName={activeCommunity.name}
+        communityCode={activeCommunity.code}
+        currentUser={currentUser}
+        currentUserRole={currentUserRole}
+        unreadNotifCount={unreadNotifCount}
+        onOpenNotifications={() => setNotifDrawerOpen(true)}
+        onLogout={() => void handleLogout()}
+        onBackToHub={() => {
+          setActiveCommunityId(null);
+          setSelectedJuzNumber(null);
+        }}
+        reminderCount={evaluation.candidates.length}
+        isReminderAlert={evaluation.isReminderDay && evaluation.candidates.length > 0}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      <main className="main-content">
+        <div className="container">
+          <CycleBanner
+            communityName={activeCommunity.name}
+            communityCode={activeCommunity.code}
+            roundNumber={activeCommunity.roundNumber}
+            startDateId={activeCommunity.currentWeekId}
+            durationDays={activeCommunity.durationDays}
+            reminderSettings={activeCommunity.reminderSettings}
+            effectiveNow={effectiveNow}
+            activeDayOfWeek={activeDayIndex}
+            isSimulated={simulatedDayOffset !== null}
+            isAdmin={currentUserIsAdmin}
+            completedCount={completedCount}
+            assignedCount={assignedCount}
+            availableCount={availableCount}
+            onSimulateDay={(dayIdx) =>
+              setSimulatedDayByComm((prev) => ({ ...prev, [activeCommunity.id]: dayIdx }))
+            }
+            onOpenCloseRound={() => setCloseModalOpen(true)}
+            onCopyCode={() =>
+              handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
+            }
+          />
+
+          {activeTab === 'board' && showReleaseQuestion && (
+            <div className="action-card is-friday" role="region" aria-label="Suggestion de libération">
+              <div className="action-card-body">
+                <strong>Suggestion de libération : peux-tu terminer avant {evaluation.closingDateLabel} ?</strong>
+                <span>
+                  Si tu ne peux pas terminer {formatJuzList(myUnconfirmedFriday.map((a) => a.juzNumber))}, libère-le pour notifier les autres lecteurs.
+                </span>
+              </div>
+              <div className="action-card-list">
+                {myUnconfirmedFriday.map((a) => (
+                  <div key={a.juzNumber} className="action-card-row">
+                    <strong className="tabular">Juz {a.juzNumber}</strong>
+                    <div className="action-card-btns">
+                      <button
+                        type="button"
+                        className="btn-primary btn-sm"
+                        onClick={() => void handleConfirmFriday(a.juzNumber)}
+                      >
+                        Oui, je le lis
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-danger-ghost btn-sm"
+                        onClick={() => void handleReleaseJuz(a.juzNumber, true)}
+                      >
+                        Non, libérer
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'board' && showSolidarityOffer && (
+            <div className="action-card is-help" role="region" aria-label="Proposition d'entraide">
+              <div className="action-card-head">
+                <HandHeart size={20} color="var(--emerald)" style={{ flexShrink: 0 }} />
+                <div className="action-card-body">
+                  <strong>
+                    {myFinishedAll
+                      ? `Alhamdulillah ${currentUser.name}, tu as fini ta lecture !`
+                      : `Entraide : ${evaluation.releasedForHelpJuz.length} juz libéré${evaluation.releasedForHelpJuz.length > 1 ? 's' : ''}`}
+                  </strong>
+                  <span>
+                    {(() => {
+                      const raw = formatJuzList(evaluation.releasedForHelpJuz.map((a) => a.juzNumber));
+                      return raw ? raw[0].toUpperCase() + raw.slice(1) : '';
+                    })()}{' '}
+                    {evaluation.releasedForHelpJuz.length > 1 ? 'sont disponibles' : 'est disponible'} avant samedi. Veux-tu aider le groupe ?
+                  </span>
+                </div>
+              </div>
+              <div className="action-card-chips">
+                {evaluation.releasedForHelpJuz.map((a) => (
+                  <button
+                    key={a.juzNumber}
+                    type="button"
+                    className="btn-primary btn-sm"
+                    onClick={() => void handleQuickTakeJuz(a.juzNumber)}
+                  >
+                    Reprendre Juz {a.juzNumber}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'board' &&
+            !showReleaseQuestion &&
+            (evaluation.stage === 'remind_all' || evaluation.stage === 'pending') &&
+            evaluation.candidates.length > 0 && (
+              <div className="notice-banner" role="status">
+                <div className="notice-left">
+                  <BellRing size={19} style={{ flexShrink: 0 }} />
+                  <div className="notice-text">
+                    <strong>{evaluation.headline}</strong>
+                    <span>{evaluation.description}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-amber"
+                  onClick={() => setActiveTab('reminders')}
+                >
+                  Voir les rappels
+                </button>
+              </div>
+            )}
+
+          {activeTab === 'board' && (
+            <JuzBoard
+              assignments={activeCommunity.assignments}
+              usersById={usersById}
+              currentUserId={currentUser.id}
+              isAdmin={currentUserIsAdmin}
+              filter={filter}
+              onFilterChange={setFilter}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              isReminderDay={evaluation.isReminderDay}
+              onToggleComplete={(num) => void handleToggleComplete(num)}
+              onLockedAttempt={handleLockedAttempt}
+              onQuickTakeJuz={(num) => void handleQuickTakeJuz(num)}
+              onSelectJuz={(num) => setSelectedJuzNumber(num)}
+              onOpenClaimModal={() => setClaimModal({ open: true, readerId: currentUser.id })}
+            />
+          )}
+
+          {activeTab === 'participants' && (
+            <ParticipantsView
+              community={activeCommunity}
+              users={users}
+              currentUserId={currentUser.id}
+              isAdmin={currentUserIsAdmin}
+              assignments={activeCommunity.assignments}
+              communityName={activeCommunity.name}
+              weekId={activeCommunity.currentWeekId}
+              durationDays={activeCommunity.durationDays}
+              stage={evaluation.stage}
+              onToggleComplete={(num) => void handleToggleComplete(num)}
+              onLockedAttempt={handleLockedAttempt}
+              onToggleAdminRole={(uid) => void handleToggleAdminRole(uid)}
+              onAddJuzForUser={(userId) => setClaimModal({ open: true, readerId: userId })}
+              onOpenClaimModal={() => setClaimModal({ open: true, readerId: currentUser.id })}
+              onUpdateUser={(uid, patch) => void handleUpdateUser(uid, patch)}
+              onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
+            />
+          )}
+
+          {activeTab === 'reminders' && (
+            <RemindersView
+              evaluation={evaluation}
+              settings={activeCommunity.reminderSettings}
+              durationDays={activeCommunity.durationDays}
+              simulatedDayOffset={simulatedDayOffset}
+              reminderLogs={activeCommunity.reminderLogs}
+              weekId={activeCommunity.currentWeekId}
+              currentUserId={currentUser.id}
+              isAdmin={currentUserIsAdmin}
+              onSimulateDay={(dayIdx) =>
+                setSimulatedDayByComm((prev) => ({ ...prev, [activeCommunity.id]: dayIdx }))
+              }
+              onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
+              onSendInAppNotifications={(mode) => void handleSendInAppNotifications(mode)}
+              onToggleUserMute={(uid) => void handleToggleUserMute(uid)}
+              onConfirmReleaseDay={(num) => void handleConfirmFriday(num)}
+              onReleaseJuz={(num, mark) => void handleReleaseJuz(num, mark)}
+              onTakeFreedJuz={(num) => void handleQuickTakeJuz(num)}
+              onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
+              onCopyText={handleCopyText}
+              onTestBrowserNotification={() => void handleTestBrowserNotification()}
+            />
+          )}
+
+          {activeTab === 'history' && <HistoryView history={activeCommunity.history} />}
+        </div>
+      </main>
+
+      <footer className="site-footer desktop-only">
+        <div className="container footer-inner">
+          <span>Al-Kamil · Cycle dimanche à samedi · Synchronisé en temps réel via Supabase</span>
+          <span className="arabic-footer" lang="ar">
+            وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا
+          </span>
+        </div>
+      </footer>
+
+      <ClaimJuzModal
+        key={`claim-${claimModal.open}-${claimModal.readerId ?? 'me'}`}
+        isOpen={claimModal.open}
+        onClose={() => setClaimModal({ open: false, readerId: null })}
+        assignments={activeCommunity.assignments}
+        users={users}
+        currentUserId={currentUser.id}
+        isAdmin={currentUserIsAdmin}
+        initialReaderId={claimModal.readerId}
+        onConfirmClaim={(payload) => void handleConfirmClaim(payload)}
+      />
+
+      <JuzDetailDrawer
+        key={`drawer-${selectedAssignment?.juzNumber ?? 'closed'}-${selectedAssignment?.completed ? '1' : '0'}`}
+        assignment={selectedAssignment}
+        users={users}
+        currentUserId={currentUser.id}
+        isAdmin={currentUserIsAdmin}
+        communityName={activeCommunity.name}
+        weekId={activeCommunity.currentWeekId}
+        durationDays={activeCommunity.durationDays}
+        stage={evaluation.stage}
+        onClose={() => setSelectedJuzNumber(null)}
+        onToggleComplete={(num) => void handleToggleComplete(num)}
+        onAdminUndoValidation={(num) => void handleAdminUndoValidation(num)}
+        onUpdateNote={(num, note) => void handleUpdateNote(num, note)}
+        onRelease={(num, mark) => void handleReleaseJuz(num, mark)}
+        onAssignUser={(num, uid) => void handleAssignUser(num, uid)}
+        onConfirmFriday={(num) => void handleConfirmFriday(num)}
+        onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
+      />
+
+      <CloseRoundModal
+        isOpen={closeModalOpen}
+        onClose={() => setCloseModalOpen(false)}
+        roundNumber={activeCommunity.roundNumber}
+        weekId={activeCommunity.currentWeekId}
+        durationDays={activeCommunity.durationDays}
+        communityName={activeCommunity.name}
+        assignments={activeCommunity.assignments}
+        onConfirmCloseRound={(strategy) => void handleConfirmCloseRound(strategy)}
+        onCopyText={handleCopyText}
+      />
+
+      <NotificationsDrawer
+        isOpen={notifDrawerOpen}
+        onClose={() => setNotifDrawerOpen(false)}
+        notifications={notifications}
+        onMarkRead={(id) => void handleMarkNotifRead(id)}
+        onMarkAllRead={() => void handleMarkAllNotifRead()}
+        onOpenJuzFromNotif={handleOpenJuzFromNotif}
+      />
+
+      <SettingsModal
+        key={`settings-${settingsOpen}-${activeCommunity.name}-${currentUser.name}-${currentUser.phone}`}
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        communityName={activeCommunity.name}
+        communityCode={activeCommunity.code}
+        isAdmin={currentUserIsAdmin}
+        currentUserName={currentUser.name}
+        currentUserPhone={currentUser.phone}
+        currentUserEmail={session.user.email ?? ''}
+        onUpdateCommunityName={(name) => void handleUpdateSettings({ name })}
+        onUpdateMyProfile={(name, phone) => void handleUpdateUser(currentUser.id, { name, phone })}
+        onCopyCode={() =>
+          handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
+        }
+        onExportJson={() => {
+          exportAppStateAsJson({
+            version: 2,
+            currentUserId: currentUser.id,
+            activeCommunityId: activeCommunity.id,
+            users,
+            communities,
+          });
+          showToast('Sauvegarde JSON téléchargée.');
+        }}
+        onLogout={() => void handleLogout()}
+      />
+
+      {toasts.length > 0 && (
+        <div className="toast-container" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast ${t.tone === 'gold' ? 'is-gold' : ''}`}>
+              <CheckCircle2
+                size={16}
+                color={t.tone === 'gold' ? '#E5C885' : t.tone === 'error' ? '#f87171' : '#6ED4AE'}
+              />
+              <span>{t.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

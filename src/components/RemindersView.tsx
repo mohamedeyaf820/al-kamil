@@ -1,0 +1,594 @@
+import { useState } from 'react';
+import {
+  Bell,
+  BellOff,
+  BellRing,
+  Check,
+  CheckCircle2,
+  Copy,
+  HandHeart,
+  Mail,
+  MessageCircle,
+  RotateCcw,
+  Send,
+  Smartphone,
+} from 'lucide-react';
+import type { ReminderLogEntry, ReminderSettings, UserProfile } from '../types/kamil';
+import {
+  DAY_NAMES_FULL,
+  DAY_NAMES_SHORT,
+  DURATION_PRESETS,
+  formatTimeStamp,
+} from '../utils/cycle';
+import { buildWhatsAppUrl, type ReminderEvaluation } from '../utils/reminders';
+
+interface RemindersViewProps {
+  evaluation: ReminderEvaluation;
+  settings: ReminderSettings;
+  durationDays: number;
+  simulatedDayOffset: number | null;
+  reminderLogs: ReminderLogEntry[];
+  weekId: string;
+  currentUserId: string;
+  isAdmin: boolean;
+  onSimulateDay: (dayIndex: number | null) => void;
+  onUpdateSettings: (patch: Partial<ReminderSettings> & { durationDays?: number }) => void;
+  onSendInAppNotifications: (mode: 'pending' | 'all' | 'release_suggestion' | 'available_juz') => void;
+  onToggleUserMute: (userId: string) => void;
+  onConfirmReleaseDay: (juzNumber: number) => void;
+  onReleaseJuz: (juzNumber: number, markForHelp: boolean) => void;
+  onTakeFreedJuz: (juzNumber: number) => void;
+  onLogReminder: (
+    user: UserProfile,
+    pendingJuz: number[],
+    channel: 'whatsapp' | 'clipboard' | 'browser' | 'manual'
+  ) => void;
+  onCopyText: (text: string, feedback: string) => void;
+  onTestBrowserNotification: () => void;
+}
+
+export function RemindersView({
+  evaluation,
+  settings,
+  durationDays,
+  simulatedDayOffset,
+  reminderLogs,
+  weekId,
+  currentUserId,
+  isAdmin,
+  onSimulateDay,
+  onUpdateSettings,
+  onSendInAppNotifications,
+  onToggleUserMute,
+  onConfirmReleaseDay,
+  onReleaseJuz,
+  onTakeFreedJuz,
+  onLogReminder,
+  onCopyText,
+  onTestBrowserNotification,
+}: RemindersViewProps) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const cycleLogs = reminderLogs
+    .filter((l) => l.weekId === weekId)
+    .sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+
+  const toggleReminderDay = (dow: number) => {
+    if (!isAdmin) return;
+    const exists = settings.reminderDays.includes(dow);
+    const nextDays = exists
+      ? settings.reminderDays.filter((d) => d !== dow)
+      : [...settings.reminderDays, dow].sort((a, b) => a - b);
+    const nextAll = exists
+      ? settings.remindAllDays.filter((d) => d !== dow)
+      : settings.remindAllDays;
+    onUpdateSettings({ reminderDays: nextDays, remindAllDays: nextAll });
+  };
+
+  const toggleRemindAllDay = (dow: number) => {
+    if (!isAdmin) return;
+    const exists = settings.remindAllDays.includes(dow);
+    const nextAll = exists
+      ? settings.remindAllDays.filter((d) => d !== dow)
+      : [...settings.remindAllDays, dow].sort((a, b) => a - b);
+    const nextDays = settings.reminderDays.includes(dow)
+      ? settings.reminderDays
+      : [...settings.reminderDays, dow].sort((a, b) => a - b);
+    onUpdateSettings({ reminderDays: nextDays, remindAllDays: nextAll });
+  };
+
+  return (
+    <section aria-label="Rappels et règles personnalisées">
+      <div className="section-header">
+        <div>
+          <h2 className="section-title">Règles de rappel et notifications</h2>
+          <p className="section-desc">
+            Chaque Khatm possède ses propres jours de rappel, son jour de suggestion de libération et l'envoi de notifications aux membres.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => onCopyText(evaluation.groupMessage, 'Message groupé copié.')}
+        >
+          <Copy size={16} />
+          <span>Copier le message groupé</span>
+        </button>
+      </div>
+
+      {/* Status & Day Simulator */}
+      <div
+        className={`reminder-status-card ${
+          evaluation.isReminderDay && evaluation.candidates.length > 0
+            ? 'is-active'
+            : evaluation.candidates.length === 0
+            ? 'is-complete'
+            : ''
+        }`}
+      >
+        <div className="reminder-status-top">
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+            {evaluation.candidates.length === 0 ? (
+              <CheckCircle2 size={24} color="var(--gold)" style={{ flexShrink: 0, marginTop: 2 }} />
+            ) : evaluation.isReminderDay ? (
+              <BellRing size={24} color="var(--amber)" style={{ flexShrink: 0, marginTop: 2 }} />
+            ) : (
+              <Bell size={24} color="var(--emerald)" style={{ flexShrink: 0, marginTop: 2 }} />
+            )}
+            <div>
+              <h3 className="reminder-status-title">{evaluation.headline}</h3>
+              <p className="reminder-status-desc">{evaluation.description}</p>
+            </div>
+          </div>
+
+          <div className="reminder-mini-stats">
+            <div>
+              <strong className="tabular" style={{ color: 'var(--amber)' }}>
+                {evaluation.candidates.length}
+              </strong>
+              <span>en cours</span>
+            </div>
+            <div>
+              <strong className="tabular" style={{ color: 'var(--gold)' }}>
+                {evaluation.exemptUsers.length}
+              </strong>
+              <span>exemptés</span>
+            </div>
+            <div>
+              <strong className="tabular" style={{ color: 'var(--emerald)' }}>
+                {evaluation.releasedForHelpJuz.length}
+              </strong>
+              <span>libérés</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="simulator-bar">
+          <span className="simulator-label">Tester un jour :</span>
+          <div className="segmented is-wrap" role="group" aria-label="Simulateur de jour">
+            {DAY_NAMES_SHORT.map((short, idx) => (
+              <button
+                key={short}
+                type="button"
+                className={`seg-btn ${evaluation.activeDayIndex === idx ? 'is-active' : ''}`}
+                onClick={() => onSimulateDay(idx)}
+              >
+                {short}
+                {settings.releaseSuggestionDay === idx
+                  ? ' ?'
+                  : settings.reminderDays.includes(idx)
+                  ? ' •'
+                  : ''}
+              </button>
+            ))}
+          </div>
+          {simulatedDayOffset !== null && (
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => onSimulateDay(null)}
+            >
+              <RotateCcw size={13} />
+              <span>Jour réel</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Admin quick broadcast real in-app notifications */}
+      {isAdmin && (
+        <div className="card-box" style={{ marginBottom: 18 }}>
+          <h3 className="card-box-title">Envoyer des notifications réelles (in-app)</h3>
+          <p className="card-box-sub">
+            Les notifications arrivent instantanément dans la cloche de chaque membre connecté.
+          </p>
+          <div className="broadcast-grid">
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => onSendInAppNotifications('all')}
+            >
+              <Send size={14} />
+              <span>Rappel à tous</span>
+            </button>
+            <button
+              type="button"
+              className="btn-amber btn-sm"
+              onClick={() => onSendInAppNotifications('pending')}
+            >
+              <BellRing size={14} />
+              <span>Non validés ({evaluation.candidates.length})</span>
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => onSendInAppNotifications('release_suggestion')}
+            >
+              <HandHeart size={14} />
+              <span>Suggestion de libération</span>
+            </button>
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              onClick={() => onSendInAppNotifications('available_juz')}
+            >
+              <Send size={14} />
+              <span>Proposer juz libres</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Released for help */}
+      {evaluation.releasedForHelpJuz.length > 0 && (
+        <div className="help-offer-card">
+          <div className="help-offer-head">
+            <HandHeart size={22} color="var(--emerald)" />
+            <div>
+              <strong>Juz libérés pour l'entraide ({evaluation.releasedForHelpJuz.length})</strong>
+              <span>
+                Proposés automatiquement aux membres du Khatm pour compléter avant {evaluation.closingDateLabel}.
+              </span>
+            </div>
+          </div>
+          <div className="help-offer-list">
+            {evaluation.releasedForHelpJuz.map((j) => (
+              <div key={j.juzNumber} className="help-offer-item">
+                <div>
+                  <strong className="tabular">Juz {j.juzNumber}</strong>
+                  {j.releasedByName && (
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: 8 }}>
+                      libéré par {j.releasedByName}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary btn-sm"
+                  onClick={() => onTakeFreedJuz(j.juzNumber)}
+                >
+                  Reprendre
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="reminders-layout">
+        <div className="stack">
+          <div className="card-box">
+            <h3 className="card-box-title">
+              Lecteurs encore en cours ({evaluation.candidates.length})
+            </h3>
+            <p className="card-box-sub">
+              Dès qu'un lecteur valide tous ses juz, il est retiré automatiquement de cette liste.
+            </p>
+
+            {evaluation.candidates.length === 0 ? (
+              <div className="empty-state" style={{ padding: '20px 10px' }}>
+                <strong>Aucun lecteur en attente</strong>
+                <span>Tout le monde a validé ou les rappels sont en pause.</span>
+              </div>
+            ) : (
+              <div className="stack" style={{ gap: 10 }}>
+                {evaluation.candidates.map((cand) => {
+                  const isOpen = expandedId === cand.user.id;
+                  return (
+                    <div key={cand.user.id} className="reminder-item">
+                      <div className="reminder-item-head">
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong>{cand.user.name}</strong>
+                            <span className="tabular" style={{ fontSize: 'var(--text-sm)', color: 'var(--amber)', fontWeight: 600 }}>
+                              Juz {cand.pendingJuz.join(', ')}
+                            </span>
+                            {cand.confirmedReleaseJuz.length > 0 && (
+                              <span className="tabular" style={{ fontSize: '0.75rem', color: 'var(--emerald)', fontWeight: 600 }}>
+                                · Confirmé ({cand.confirmedReleaseJuz.join(', ')})
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                            {cand.completedJuz.length > 0 ? `Validé : ${cand.completedJuz.join(', ')} · ` : ''}
+                            {cand.alreadyRemindedThisWeek && cand.lastRemindedAt
+                              ? `Relancé ${formatTimeStamp(cand.lastRemindedAt)}`
+                              : 'Pas encore relancé sur ce cycle'}
+                          </div>
+                        </div>
+
+                        {(cand.user.id === currentUserId || isAdmin) && (
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm"
+                            onClick={() => onToggleUserMute(cand.user.id)}
+                          >
+                            <BellOff size={13} />
+                            <span>Pause</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {evaluation.isReleaseSuggestionDay &&
+                        cand.unconfirmedReleaseJuz.length > 0 &&
+                        (cand.user.id === currentUserId || isAdmin) && (
+                          <div className="friday-inline-row">
+                            <span>Peut-il terminer avant {evaluation.closingDateLabel} ?</span>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {cand.unconfirmedReleaseJuz.map((jNum) => (
+                                <div key={jNum} style={{ display: 'flex', gap: 5 }}>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary btn-sm"
+                                    onClick={() => onConfirmReleaseDay(jNum)}
+                                  >
+                                    Oui (Juz {jNum})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-danger-ghost btn-sm"
+                                    onClick={() => onReleaseJuz(jNum, true)}
+                                  >
+                                    Libérer Juz {jNum}
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                      {isOpen && <p className="reminder-preview">{cand.whatsappMessage}</p>}
+
+                      <div className="reminder-actions">
+                        <a
+                          href={buildWhatsAppUrl(cand.user.phone, cand.whatsappMessage)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn-whatsapp btn-sm"
+                          onClick={() => onLogReminder(cand.user, cand.pendingJuz, 'whatsapp')}
+                        >
+                          <MessageCircle size={14} />
+                          <span>WhatsApp</span>
+                        </a>
+
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => {
+                            onCopyText(cand.whatsappMessage, `Rappel copié pour ${cand.user.name}.`);
+                            onLogReminder(cand.user, cand.pendingJuz, 'clipboard');
+                          }}
+                        >
+                          <Copy size={13} />
+                          <span>Copier</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => onLogReminder(cand.user, cand.pendingJuz, 'manual')}
+                        >
+                          <Check size={13} />
+                          <span>{cand.alreadyRemindedThisWeek ? 'Rappelé' : 'Marquer'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => setExpandedId(isOpen ? null : cand.user.id)}
+                        >
+                          {isOpen ? 'Masquer' : 'Aperçu'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="card-box">
+            <h3 className="card-box-title">Message groupé prêt à copier</h3>
+            <p className="reminder-preview" style={{ marginTop: 10 }}>
+              {evaluation.groupMessage}
+            </p>
+          </div>
+        </div>
+
+        <div className="stack">
+          <div className="card-box">
+            <h3 className="card-box-title">
+              Règles du Khatm {!isAdmin ? '(lecture seule)' : ''}
+            </h3>
+
+            <div className="form-field" style={{ marginBottom: 12 }}>
+              <span className="form-label">Durée du cycle</span>
+              <div className="duration-grid is-compact">
+                {DURATION_PRESETS.map((p) => (
+                  <button
+                    key={p.days}
+                    type="button"
+                    disabled={!isAdmin}
+                    className={`choice-pill ${durationDays === p.days ? 'is-active' : ''}`}
+                    onClick={() => onUpdateSettings({ durationDays: p.days })}
+                  >
+                    <strong>{p.short}</strong>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="form-field" style={{ marginBottom: 12 }}>
+              <span className="form-label">Jours de rappel (non validés)</span>
+              <div className="day-chip-row">
+                {DAY_NAMES_SHORT.map((short, idx) => (
+                  <button
+                    key={short}
+                    type="button"
+                    disabled={!isAdmin}
+                    className={`day-chip ${settings.reminderDays.includes(idx) ? 'is-active' : ''}`}
+                    onClick={() => toggleReminderDay(idx)}
+                  >
+                    {short}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="form-field" style={{ marginBottom: 12 }}>
+              <span className="form-label">Rappel collectif (tous les membres)</span>
+              <div className="day-chip-row">
+                {DAY_NAMES_SHORT.map((short, idx) => (
+                  <button
+                    key={`ra-${short}`}
+                    type="button"
+                    disabled={!isAdmin}
+                    className={`day-chip ${settings.remindAllDays.includes(idx) ? 'is-all' : ''}`}
+                    onClick={() => toggleRemindAllDay(idx)}
+                  >
+                    {short}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="form-field" style={{ marginBottom: 10 }}>
+              <label htmlFor="rules-release-day" className="form-label">
+                Suggestion de libération
+              </label>
+              <select
+                id="rules-release-day"
+                className="select"
+                disabled={!isAdmin}
+                value={settings.releaseSuggestionDay === null ? 'none' : String(settings.releaseSuggestionDay)}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    releaseSuggestionDay: e.target.value === 'none' ? null : Number(e.target.value),
+                  })
+                }
+              >
+                <option value="none">Désactivé</option>
+                {DAY_NAMES_FULL.map((d, idx) => (
+                  <option key={d} value={idx}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="setting-row">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Smartphone size={15} color="var(--emerald)" />
+                <span className="setting-label">Push / In-app</span>
+              </div>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  disabled={!isAdmin}
+                  checked={settings.pushRemindersEnabled}
+                  onChange={(e) => onUpdateSettings({ pushRemindersEnabled: e.target.checked })}
+                />
+                <span className="switch-track"><span className="switch-thumb" /></span>
+              </label>
+            </div>
+
+            <div className="setting-row">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Mail size={15} color="var(--emerald)" />
+                <span className="setting-label">Rappels par email</span>
+              </div>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  disabled={!isAdmin}
+                  checked={settings.emailRemindersEnabled}
+                  onChange={(e) => onUpdateSettings({ emailRemindersEnabled: e.target.checked })}
+                />
+                <span className="switch-track"><span className="switch-thumb" /></span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              style={{ width: '100%', marginTop: 12 }}
+              onClick={onTestBrowserNotification}
+            >
+              <BellRing size={14} />
+              <span>Tester une notification locale</span>
+            </button>
+          </div>
+
+          <div className="card-box">
+            <h3 className="card-box-title">
+              Exemptés & volontaires ({evaluation.exemptUsers.length})
+            </h3>
+            {evaluation.exemptUsers.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+                Aucun lecteur n’a encore tout validé.
+              </p>
+            ) : (
+              <div className="exempt-list">
+                {evaluation.exemptUsers.map(({ user, completedJuz }) => (
+                  <div key={user.id} className="exempt-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <CheckCircle2 size={16} color="var(--gold)" />
+                      <strong>{user.name}</strong>
+                    </div>
+                    <span className="tabular" style={{ color: '#6b4f18', fontWeight: 600 }}>
+                      Juz {completedJuz.join(', ')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card-box">
+            <h3 className="card-box-title">Journal ({cycleLogs.length})</h3>
+            {cycleLogs.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+                Aucun événement sur ce cycle.
+              </p>
+            ) : (
+              <div className="log-list">
+                {cycleLogs.slice(0, 8).map((log) => (
+                  <div key={log.id} className="log-row">
+                    <div>
+                      <strong>{log.userName}</strong>
+                      {log.juzNumbers.length > 0 ? ` · Juz ${log.juzNumbers.join(', ')}` : ''}
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        {formatTimeStamp(log.sentAt)} · {log.detail || log.channel}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
