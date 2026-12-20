@@ -62,7 +62,7 @@ export function SettingsModal({
               Profil et paramètres
             </h2>
             <p className="modal-sub">
-              Rôle dans ce Kamil : <strong>{isAdmin ? 'Admin' : 'Invité'}</strong>
+              Rôle dans ce Khatm : <strong>{isAdmin ? 'Admin' : 'Invité'}</strong>
               {currentUserEmail ? ` · ${currentUserEmail}` : ''}
             </p>
           </div>
@@ -149,7 +149,7 @@ export function SettingsModal({
             <ShieldCheck size={18} color="var(--text-muted)" style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
               <strong>Gestion réservée à l'admin</strong>
-              <span>Seul l'administrateur peut renommer ce Kamil, clôturer la semaine ou modifier les rappels.</span>
+              <span>Seul l'administrateur peut renommer ce Khatm, clôturer le cycle ou modifier les rappels.</span>
             </div>
           </div>
         )}

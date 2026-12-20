@@ -151,6 +151,18 @@ export function formatCycleRange(startDateId: string, durationDays = 7): string 
   return `${formatShortDate(start)} au ${formatShortDate(end)}`;
 }
 
+export function formatArchivedRange(startDateId: string, endDateId: string): string {
+  const start = fromDateId(startDateId);
+  const end = fromDateId(endDateId);
+  if (start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth()) {
+    return `${DAY_NAMES_SHORT[start.getDay()]}. ${start.getDate()} au ${DAY_NAMES_SHORT[end.getDay()]}. ${end.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'long',
+    })}`;
+  }
+  return `${formatShortDate(start)} au ${formatShortDate(end)}`;
+}
+
 /** Backwards-compatible alias */
 export const formatWeekRange = formatCycleRange;
 

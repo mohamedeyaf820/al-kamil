@@ -219,6 +219,9 @@ export async function fetchWorkspaceData(): Promise<{
 
   const communities: Community[] = (commRes.data as DbCommunity[]).map((c) => {
     const members = membersByComm.get(c.id) ?? [];
+    const memberUserIds = Array.from(
+      new Set([c.created_by_user_id, ...members.map((m) => m.user_id)])
+    );
     const adminUserIds = members.filter((m) => m.role === 'admin').map((m) => m.user_id);
     if (!adminUserIds.includes(c.created_by_user_id)) {
       adminUserIds.push(c.created_by_user_id);
@@ -234,6 +237,7 @@ export async function fetchWorkspaceData(): Promise<{
       code: c.code,
       createdByUserId: c.created_by_user_id,
       adminUserIds,
+      memberUserIds,
       createdAt: c.created_at,
       roundNumber: c.round_number,
       currentWeekId: c.current_week_id,

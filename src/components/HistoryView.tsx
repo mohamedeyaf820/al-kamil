@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Award, ChevronDown, ChevronUp } from 'lucide-react';
 import type { ArchivedRound } from '../types/kamil';
-import { formatWeekRange } from '../utils/cycle';
+import { formatArchivedRange } from '../utils/cycle';
 
 interface HistoryViewProps {
   history: ArchivedRound[];
@@ -13,14 +13,14 @@ export function HistoryView({ history }: HistoryViewProps) {
   const totalCompletedRounds = history.filter((h) => h.completedCount === 30).length;
 
   return (
-    <section aria-label="Historique des tours clôturés">
+    <section aria-label="Historique des cycles clôturés">
       <div className="section-header">
         <div>
           <h2 className="section-title">Historique des clôtures</h2>
           <p className="section-desc">
             {history.length === 0
-              ? 'Les bilans de vos clôtures du samedi apparaîtront ici.'
-              : `${history.length} tour${history.length > 1 ? 's' : ''} archivé${history.length > 1 ? 's' : ''} · ${totalCompletedRounds} Kamil complet${totalCompletedRounds > 1 ? 's' : ''} (30/30 juz).`}
+              ? 'Les bilans des clôtures de ce Khatm apparaîtront ici.'
+              : `${history.length} tour${history.length > 1 ? 's' : ''} archivé${history.length > 1 ? 's' : ''} · ${totalCompletedRounds} Khatm complet${totalCompletedRounds > 1 ? 's' : ''} (30/30 juz).`}
           </p>
         </div>
       </div>
@@ -28,7 +28,7 @@ export function HistoryView({ history }: HistoryViewProps) {
       {history.length === 0 ? (
         <div className="panel empty-state">
           <strong>Aucun tour archivé pour le moment</strong>
-          <span>Lorsque vous clôturerez la semaine le samedi, son bilan sera sauvegardé ici.</span>
+          <span>Dès que ce cycle sera clôturé, son bilan complet sera sauvegardé ici.</span>
         </div>
       ) : (
         <div className="history-list">
@@ -63,10 +63,10 @@ export function HistoryView({ history }: HistoryViewProps) {
                     </span>
                     <div>
                       <strong style={{ fontSize: 'var(--text-heading)', display: 'block' }}>
-                        Tour #{round.roundNumber} {isFull ? '· Kamil complet' : ''}
+                        Tour #{round.roundNumber} {isFull ? '· Khatm complet' : ''}
                       </strong>
                       <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
-                        {formatWeekRange(round.weekId)} · {round.participantsCount} participants
+                        {formatArchivedRange(round.startDate, round.endDate)} · {round.participantsCount} participant{round.participantsCount > 1 ? 's' : ''}
                       </span>
                     </div>
                   </div>

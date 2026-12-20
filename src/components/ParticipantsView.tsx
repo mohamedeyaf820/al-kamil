@@ -68,11 +68,6 @@ export function ParticipantsView({
   const availableCount = assignments.filter((a) => !a.userId).length;
 
   const data = [...users]
-    .sort((a, b) => {
-      if (a.id === currentUserId) return -1;
-      if (b.id === currentUserId) return 1;
-      return a.name.localeCompare(b.name, 'fr');
-    })
     .map((user) => {
       const userJuz = assignments
         .filter((a) => a.userId === user.id)
@@ -81,7 +76,13 @@ export function ParticipantsView({
       const pending = userJuz.filter((a) => !a.completed);
       return { user, userJuz, completed, pending };
     })
-    .filter((entry) => entry.userJuz.length > 0);
+    .sort((a, b) => {
+      if (a.user.id === currentUserId) return -1;
+      if (b.user.id === currentUserId) return 1;
+      if (a.userJuz.length > 0 && b.userJuz.length === 0) return -1;
+      if (a.userJuz.length === 0 && b.userJuz.length > 0) return 1;
+      return a.user.name.localeCompare(b.user.name, 'fr');
+    });
 
   return (
     <section aria-label="Lecteurs de la communauté">
@@ -106,19 +107,21 @@ export function ParticipantsView({
 
       {data.length === 0 ? (
         <div className="panel empty-state">
-          <strong>Aucun lecteur pour ce tour</strong>
-          <span>Prenez un premier juz pour lancer la semaine.</span>
+          <strong>Aucun membre pour ce Khatm</strong>
+          <span>Partage le code d'invitation ou prends un premier juz.</span>
         </div>
       ) : (
         <div className="participants-grid">
           {data.map(({ user, userJuz, completed, pending }) => {
-            const pct = Math.round((completed.length / userJuz.length) * 100);
-            const allDone = pending.length === 0;
+            const hasJuz = userJuz.length > 0;
+            const pct = hasJuz ? Math.round((completed.length / userJuz.length) * 100) : 0;
+            const allDone = hasJuz && pending.length === 0;
             const pendingNums = pending.map((a) => a.juzNumber);
             const memberIsAdmin = isCommunityAdmin(community, user.id);
             const isCreator = community.createdByUserId === user.id;
-            const canEditThisUser = user.id === currentUserId || isAdmin;
-            const waMsg = !allDone
+            const canAddForThisUser = user.id === currentUserId || isAdmin;
+            const canEditOwnPhone = user.id === currentUserId;
+            const waMsg = hasJuz && !allDone
               ? buildPersonalReminderMessage(
                   user.name,
                   pendingNums,
@@ -151,12 +154,14 @@ export function ParticipantsView({
                         </span>
                       </div>
                       <div className="participant-meta tabular">
-                        {completed.length} / {userJuz.length} validé{completed.length > 1 ? 's' : ''} · {pct} %
+                        {hasJuz
+                          ? `${completed.length} / ${userJuz.length} validé${completed.length > 1 ? 's' : ''} · ${pct} %`
+                          : 'Aucun juz pris pour ce cycle'}
                       </div>
                     </div>
                   </div>
 
-                  {availableCount > 0 && canEditThisUser && (
+                  {availableCount > 0 && canAddForThisUser && (
                     <button
                       type="button"
                       className="btn-secondary btn-sm"
@@ -168,14 +173,16 @@ export function ParticipantsView({
                   )}
                 </div>
 
-                <div className="progress-bar-track" aria-hidden="true">
-                  <div
-                    className={`progress-bar-fill ${allDone ? 'is-gold' : ''}`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
+                {hasJuz && (
+                  <>
+                    <div className="progress-bar-track" aria-hidden="true">
+                      <div
+                        className={`progress-bar-fill ${allDone ? 'is-gold' : ''}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
 
-                <div className="participant-juz-list">
+                    <div className="participant-juz-list">
                   {userJuz.map((a) => {
                     const meta = getJuzMeta(a.juzNumber);
                     const canToggle =
@@ -234,9 +241,11 @@ export function ParticipantsView({
                       </div>
                     );
                   })}
-                </div>
+                    </div>
+                  </>
+                )}
 
-                {editingPhoneId === user.id && canEditThisUser && (
+                {editingPhoneId === user.id && canEditOwnPhone && (
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
                       type="tel"
@@ -259,7 +268,11 @@ export function ParticipantsView({
                 )}
 
                 <div className="participant-foot">
-                  {allDone ? (
+                  {!hasJuz ? (
+                    <span className="status-line is-muted">
+                      <span>Membre sans juz pour l'instant</span>
+                    </span>
+                  ) : allDone ? (
                     <span className="status-line is-ok">
                       <CheckCircle2 size={15} />
                       <span>Exempté · Tout validé</span>
@@ -288,7 +301,7 @@ export function ParticipantsView({
                       </button>
                     )}
 
-                    {canEditThisUser && (
+                    {canEditOwnPhone && (
                       <button
                         type="button"
                         className="btn-secondary btn-sm"
@@ -302,13 +315,17 @@ export function ParticipantsView({
                       </button>
                     )}
 
-                    {!allDone && !user.remindersMuted && (
+                    {hasJuz && !allDone && !user.remindersMuted && (
                       <a
                         href={buildWhatsAppUrl(user.phone, waMsg)}
                         target="_blank"
                         rel="noreferrer"
                         className="btn-whatsapp btn-sm"
-                        onClick={() => onLogReminder(user, pendingNums, 'whatsapp')}
+                        onClick={() => {
+                          if (isAdmin || user.id === currentUserId) {
+                            onLogReminder(user, pendingNums, 'whatsapp');
+                          }
+                        }}
                       >
                         <MessageCircle size={14} />
                         <span>Relancer</span>

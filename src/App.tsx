@@ -46,7 +46,7 @@ import type {
   UserProfile,
 } from './types/kamil';
 import { translateAuthError } from './utils/authErrors';
-import { formatJuzList, getEffectiveNow } from './utils/cycle';
+import { formatDurationLabel, formatJuzList, getEffectiveNow } from './utils/cycle';
 import {
   canAdminUndoValidation,
   canEditJuzNote,
@@ -267,11 +267,21 @@ export function App() {
       : effectiveNow.getDay()
     : 0;
 
+  const communityMembers = useMemo(() => {
+    if (!activeCommunity) return [];
+    const allowed = new Set(activeCommunity.memberUserIds);
+    const list = users.filter((u) => allowed.has(u.id));
+    if (currentUser && allowed.has(currentUser.id) && !list.some((u) => u.id === currentUser.id)) {
+      list.push(currentUser);
+    }
+    return list;
+  }, [activeCommunity, users, currentUser]);
+
   const evaluation = useMemo(() => {
     if (!activeCommunity) return null;
     return evaluateReminders(
       activeCommunity.name,
-      users,
+      communityMembers,
       activeCommunity.assignments,
       activeCommunity.reminderLogs,
       activeCommunity.reminderSettings,
@@ -279,7 +289,7 @@ export function App() {
       activeCommunity.durationDays,
       activeDayIndex
     );
-  }, [activeCommunity, users, activeDayIndex]);
+  }, [activeCommunity, communityMembers, activeDayIndex]);
 
   const unreadNotifCount = useMemo(
     () => notifications.filter((n) => !n.readAt).length,
@@ -564,12 +574,14 @@ export function App() {
       try {
         await apiConfirmFriday(activeCommunity.id, juzNumber);
         await refreshData(true);
-        showToast(`Confirmé : le juz ${juzNumber} sera lu avant samedi.`);
+        showToast(
+          `Confirmé : le juz ${juzNumber} sera lu avant ${evaluation?.closingDateLabel ?? 'la clôture'}.`
+        );
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
       }
     },
-    [activeCommunity, refreshData, showToast]
+    [activeCommunity, evaluation, refreshData, showToast]
   );
 
   const handleReleaseJuz = useCallback(
@@ -685,7 +697,7 @@ export function App() {
     if (permission === 'granted') {
       new Notification(`Al-Kamil · ${activeCommunity.name}`, {
         body: evaluation.candidates[0]
-          ? `Rappel pour ${evaluation.candidates[0].user.name} : juz ${evaluation.candidates[0].pendingJuz.join(', ')} avant samedi.`
+          ? `Rappel pour ${evaluation.candidates[0].user.name} : juz ${evaluation.candidates[0].pendingJuz.join(', ')} avant ${evaluation.closingDateLabel}.`
           : 'Tous les juz validés : aucun rappel nécessaire.',
       });
       showToast('Notification de test envoyée.');
@@ -853,9 +865,6 @@ export function App() {
             completedCount={completedCount}
             assignedCount={assignedCount}
             availableCount={availableCount}
-            onSimulateDay={(dayIdx) =>
-              setSimulatedDayByComm((prev) => ({ ...prev, [activeCommunity.id]: dayIdx }))
-            }
             onOpenCloseRound={() => setCloseModalOpen(true)}
             onCopyCode={() =>
               handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
@@ -911,7 +920,7 @@ export function App() {
                       const raw = formatJuzList(evaluation.releasedForHelpJuz.map((a) => a.juzNumber));
                       return raw ? raw[0].toUpperCase() + raw.slice(1) : '';
                     })()}{' '}
-                    {evaluation.releasedForHelpJuz.length > 1 ? 'sont disponibles' : 'est disponible'} avant samedi. Veux-tu aider le groupe ?
+                    {evaluation.releasedForHelpJuz.length > 1 ? 'sont disponibles' : 'est disponible'} avant {evaluation.closingDateLabel}. Veux-tu aider le groupe ?
                   </span>
                 </div>
               </div>
@@ -976,7 +985,7 @@ export function App() {
           {activeTab === 'participants' && (
             <ParticipantsView
               community={activeCommunity}
-              users={users}
+              users={communityMembers}
               currentUserId={currentUser.id}
               isAdmin={currentUserIsAdmin}
               assignments={activeCommunity.assignments}
@@ -1025,7 +1034,9 @@ export function App() {
 
       <footer className="site-footer desktop-only">
         <div className="container footer-inner">
-          <span>Al-Kamil · Cycle dimanche à samedi · Synchronisé en temps réel via Supabase</span>
+          <span>
+            Al-Kamil · {formatDurationLabel(activeCommunity.durationDays)} · Synchronisé en temps réel
+          </span>
           <span className="arabic-footer" lang="ar">
             وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا
           </span>
@@ -1037,9 +1048,10 @@ export function App() {
         isOpen={claimModal.open}
         onClose={() => setClaimModal({ open: false, readerId: null })}
         assignments={activeCommunity.assignments}
-        users={users}
+        users={communityMembers}
         currentUserId={currentUser.id}
         isAdmin={currentUserIsAdmin}
+        closingDateLabel={evaluation.closingDateLabel}
         initialReaderId={claimModal.readerId}
         onConfirmClaim={(payload) => void handleConfirmClaim(payload)}
       />
@@ -1047,7 +1059,7 @@ export function App() {
       <JuzDetailDrawer
         key={`drawer-${selectedAssignment?.juzNumber ?? 'closed'}-${selectedAssignment?.completed ? '1' : '0'}`}
         assignment={selectedAssignment}
-        users={users}
+        users={communityMembers}
         currentUserId={currentUser.id}
         isAdmin={currentUserIsAdmin}
         communityName={activeCommunity.name}

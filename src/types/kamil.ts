@@ -117,6 +117,7 @@ export interface Community {
   code: string;
   createdByUserId: string | null;
   adminUserIds: string[];
+  memberUserIds: string[];
   createdAt: string;
   roundNumber: number;
   /** Start date YYYY-MM-DD of current cycle */

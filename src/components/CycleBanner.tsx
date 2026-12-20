@@ -25,7 +25,6 @@ interface CycleBannerProps {
   completedCount: number;
   assignedCount: number;
   availableCount: number;
-  onSimulateDay: (dayOfWeek: number | null) => void;
   onOpenCloseRound: () => void;
   onCopyCode: () => void;
 }
@@ -44,7 +43,6 @@ export function CycleBanner({
   completedCount,
   assignedCount,
   availableCount,
-  onSimulateDay,
   onOpenCloseRound,
   onCopyCode,
 }: CycleBannerProps) {
@@ -86,7 +84,7 @@ export function CycleBanner({
           <p className="cycle-subtitle">
             Tour #{roundNumber} · {formatDurationLabel(durationDays)} ·{' '}
             {formatCycleRange(startDateId, durationDays)}
-            {isSimulated ? ` · Simulé : ${DAY_NAMES_SHORT[activeDayOfWeek]}` : ''}
+            {isSimulated ? ` · Aperçu : ${DAY_NAMES_SHORT[activeDayOfWeek]}` : ''}
           </p>
 
           <div className="cycle-stats-row">
@@ -108,7 +106,7 @@ export function CycleBanner({
               <span className="cycle-stat-value">
                 {formatDayList(reminderSettings.reminderDays)}
               </span>
-              <span className="cycle-stat-label">jours de rappel</span>
+              <span className="cycle-stat-label">rappels</span>
             </div>
           </div>
         </div>
@@ -164,9 +162,9 @@ export function CycleBanner({
         </div>
       )}
 
-      <div className="week-strip" role="group" aria-label="Jours de la semaine et règles">
+      <div className="week-strip" aria-label="Calendrier des rappels de la semaine">
         {slots.map((slot) => {
-          const classes = ['day-pill'];
+          const classes = ['day-pill', 'is-static'];
           if (slot.isToday) classes.push('is-today');
           else if (slot.isPast && durationDays <= 7) classes.push('is-past');
           if (!slot.isToday && slot.isReminderDay) classes.push('is-reminder-day');
@@ -174,26 +172,24 @@ export function CycleBanner({
           if (!slot.isToday && slot.isClosingDay) classes.push('is-saturday');
 
           let roleLabel = '';
-          if (slot.isToday) roleLabel = isSimulated ? 'Simulé' : 'Auj.';
+          if (slot.isToday) roleLabel = isSimulated ? 'Aperçu' : 'Auj.';
           else if (slot.isReleaseSuggestionDay) roleLabel = 'Libérer ?';
           else if (slot.isRemindAllDay) roleLabel = 'Tous';
           else if (slot.isReminderDay) roleLabel = 'Rappel';
           else if (slot.isClosingDay) roleLabel = 'Clôture';
 
           return (
-            <button
+            <div
               key={slot.dayOfWeek}
-              type="button"
               className={classes.join(' ')}
-              onClick={() => onSimulateDay(slot.dayOfWeek)}
-              title={`Tester la journée de ${slot.fullName}`}
+              title={`${slot.fullName}${roleLabel ? ` · ${roleLabel}` : ''}`}
             >
               <span className="day-pill-name">{slot.shortName}</span>
               {durationDays <= 7 && (
                 <span className="day-pill-num tabular">{slot.dayNumber}</span>
               )}
               <span className="day-pill-role">{roleLabel || '\u00A0'}</span>
-            </button>
+            </div>
           );
         })}
       </div>

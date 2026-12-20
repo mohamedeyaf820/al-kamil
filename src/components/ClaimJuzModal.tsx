@@ -9,6 +9,7 @@ interface ClaimJuzModalProps {
   users: UserProfile[];
   currentUserId: string;
   isAdmin: boolean;
+  closingDateLabel: string;
   initialReaderId: string | null;
   onConfirmClaim: (payload: {
     juzNumbers: number[];
@@ -23,6 +24,7 @@ export function ClaimJuzModal({
   users,
   currentUserId,
   isAdmin,
+  closingDateLabel,
   initialReaderId,
   onConfirmClaim,
 }: ClaimJuzModalProps) {
@@ -78,7 +80,7 @@ export function ClaimJuzModal({
               Prendre plusieurs juz
             </h2>
             <p className="modal-sub">
-              Appuyez sur tous les juz que vous souhaitez lire avant samedi.
+              Appuie sur tous les juz que tu souhaites lire avant la clôture ({closingDateLabel}).
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer">

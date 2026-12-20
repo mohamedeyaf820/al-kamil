@@ -55,6 +55,11 @@ export function JuzBoard({
     mine: assignments.filter((a) => a.userId === currentUserId).length,
   };
 
+  const myJuz = assignments
+    .filter((a) => a.userId === currentUserId)
+    .sort((a, b) => a.juzNumber - b.juzNumber);
+  const myPendingCount = myJuz.filter((a) => !a.completed).length;
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const visible = assignments.filter((assignment) => {
@@ -90,6 +95,46 @@ export function JuzBoard({
 
   return (
     <section aria-label="Tableau des 30 juz">
+      {myJuz.length > 0 ? (
+        <div className="my-juz-bar" role="region" aria-label="Mes juz à lire">
+          <div className="my-juz-bar-label">
+            <strong>Mes juz</strong>
+            <span className="tabular">
+              {myPendingCount === 0
+                ? 'Tout est validé'
+                : `${myPendingCount} restant${myPendingCount > 1 ? 's' : ''}`}
+            </span>
+          </div>
+          <div className="my-juz-pills">
+            {myJuz.map((a) => (
+              <button
+                key={a.juzNumber}
+                type="button"
+                className={`my-juz-pill tabular ${a.completed ? 'is-done' : ''}`}
+                onClick={() => onToggleComplete(a.juzNumber)}
+                aria-pressed={a.completed}
+                title={
+                  a.completed
+                    ? `Juz ${a.juzNumber} validé (cliquer pour décocher)`
+                    : `Valider le juz ${a.juzNumber}`
+                }
+              >
+                <span className={`my-juz-pill-check ${a.completed ? 'is-checked' : ''}`}>
+                  {a.completed && <Check size={12} strokeWidth={3} />}
+                </span>
+                <span>Juz {a.juzNumber}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : counts.available > 0 ? (
+        <div className="quick-hint-line">
+          <span>
+            Appuie sur <strong>Prendre</strong> sur un juz libre pour participer à ce Khatm.
+          </span>
+        </div>
+      ) : null}
+
       <div className="toolbar">
         <div className="toolbar-left">
           <div className="segmented" role="tablist" aria-label="Filtrer les juz">
@@ -407,7 +452,7 @@ export function JuzBoard({
                           Validé {assignment.completedAt ? `· ${formatTimeStamp(assignment.completedAt)}` : ''}
                         </span>
                       ) : assignment.fridayConfirmed ? (
-                        <span style={{ color: 'var(--emerald)', fontWeight: 600 }}>Confirmé pour samedi</span>
+                        <span style={{ color: 'var(--emerald)', fontWeight: 600 }}>Confirmé</span>
                       ) : (
                         <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>En cours</span>
                       )}

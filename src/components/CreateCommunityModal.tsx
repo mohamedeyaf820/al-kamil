@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, Calendar, Mail, Smartphone, X } from 'lucide-react';
+import { Bell, ChevronDown, ChevronUp, Mail, Smartphone, X } from 'lucide-react';
 import type { CommunityRulesPayload } from '../types/kamil';
 import {
   DAY_NAMES_FULL,
@@ -15,6 +15,16 @@ interface CreateCommunityModalProps {
   onCreate: (payload: CommunityRulesPayload) => Promise<void>;
 }
 
+const SMART_DEFAULTS: Record<
+  number,
+  { startDay: number; reminderDays: number[]; remindAllDays: number[]; releaseDay: number | null }
+> = {
+  7: { startDay: 0, reminderDays: [3, 4], remindAllDays: [], releaseDay: 5 },
+  14: { startDay: 0, reminderDays: [1, 3, 4], remindAllDays: [1], releaseDay: 5 },
+  30: { startDay: 0, reminderDays: [0, 3], remindAllDays: [0], releaseDay: 5 },
+  60: { startDay: 0, reminderDays: [0, 3], remindAllDays: [0], releaseDay: 5 },
+};
+
 export function CreateCommunityModal({
   isOpen,
   onClose,
@@ -25,12 +35,13 @@ export function CreateCommunityModal({
   const [durationDays, setDurationDays] = useState(7);
   const [customMode, setCustomMode] = useState(false);
   const [startDayOfWeek, setStartDayOfWeek] = useState(0); // 0 = Dimanche
-  const [reminderDays, setReminderDays] = useState<number[]>([1, 3, 4]); // Lun, Mer, Jeu
-  const [remindAllDays, setRemindAllDays] = useState<number[]>([1]); // Lun à tous
+  const [reminderDays, setReminderDays] = useState<number[]>([3, 4]); // Mer, Jeu
+  const [remindAllDays, setRemindAllDays] = useState<number[]>([]);
   const [releaseSuggestionDay, setReleaseSuggestionDay] = useState<number | null>(5); // Ven
   const [reminderHour, setReminderHour] = useState(9);
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -46,6 +57,18 @@ export function CreateCommunityModal({
   if (!isOpen) return null;
 
   const closingDayOfWeek = (startDayOfWeek + Math.max(1, durationDays) - 1) % 7;
+
+  const applyPreset = (days: number) => {
+    setCustomMode(false);
+    setDurationDays(days);
+    const preset = SMART_DEFAULTS[days];
+    if (preset && !showAdvanced) {
+      setStartDayOfWeek(preset.startDay);
+      setReminderDays(preset.reminderDays);
+      setRemindAllDays(preset.remindAllDays);
+      setReleaseSuggestionDay(preset.releaseDay);
+    }
+  };
 
   const toggleReminderDay = (dow: number) => {
     setReminderDays((prev) => {
@@ -94,6 +117,7 @@ export function CreateCommunityModal({
     setBusy(false);
     setName('');
     setDescription('');
+    setShowAdvanced(false);
     onClose();
   };
 
@@ -112,7 +136,7 @@ export function CreateCommunityModal({
               Créer un nouveau Khatm
             </h2>
             <p className="modal-sub">
-              Tu en seras l'admin et tu définis librement la durée, les rappels et la règle de libération.
+              Choisis un nom et une durée. Tu pourras ajuster les rappels à tout moment.
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer">
@@ -122,7 +146,7 @@ export function CreateCommunityModal({
 
         <form onSubmit={handleSubmit} className="wizard-form">
           <div className="form-row">
-            <div className="form-field">
+            <div className="form-field" style={{ marginBottom: 0 }}>
               <label htmlFor="khatm-name" className="form-label">
                 Nom du Khatm
               </label>
@@ -141,7 +165,7 @@ export function CreateCommunityModal({
               />
             </div>
 
-            <div className="form-field">
+            <div className="form-field" style={{ marginBottom: 0 }}>
               <label htmlFor="khatm-desc" className="form-label">
                 Description (optionnel)
               </label>
@@ -156,23 +180,17 @@ export function CreateCommunityModal({
             </div>
           </div>
 
-          {/* Step: Duration & Start day */}
           <div className="wizard-block">
-            <div className="wizard-block-head">
-              <Calendar size={16} color="var(--emerald)" />
-              <strong>Durée et calendrier du cycle</strong>
-            </div>
-
+            <span className="form-label" style={{ display: 'block', marginBottom: 10 }}>
+              Durée du Khatm
+            </span>
             <div className="duration-grid">
               {DURATION_PRESETS.map((preset) => (
                 <button
                   key={preset.days}
                   type="button"
                   className={`choice-pill ${!customMode && durationDays === preset.days ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setCustomMode(false);
-                    setDurationDays(preset.days);
-                  }}
+                  onClick={() => applyPreset(preset.days)}
                 >
                   <strong>{preset.label}</strong>
                   <span className="tabular">{preset.short}</span>
@@ -181,159 +199,14 @@ export function CreateCommunityModal({
               <button
                 type="button"
                 className={`choice-pill ${customMode ? 'is-active' : ''}`}
-                onClick={() => setCustomMode(true)}
+                onClick={() => {
+                  setCustomMode(true);
+                  setShowAdvanced(true);
+                }}
               >
                 <strong>Perso</strong>
                 <span>Jours</span>
               </button>
-            </div>
-
-            {customMode && (
-              <div className="form-field" style={{ marginTop: 10, marginBottom: 0 }}>
-                <label htmlFor="custom-days" className="form-label">
-                  Nombre de jours (entre 3 et 180)
-                </label>
-                <input
-                  id="custom-days"
-                  type="number"
-                  min={3}
-                  max={180}
-                  className="input tabular"
-                  style={{ maxWidth: 160 }}
-                  value={durationDays}
-                  onChange={(e) => setDurationDays(Number(e.target.value) || 7)}
-                />
-              </div>
-            )}
-
-            <div className="form-row" style={{ marginTop: 12 }}>
-              <div className="form-field" style={{ marginBottom: 0 }}>
-                <label htmlFor="start-day-select" className="form-label">
-                  Jour de début
-                </label>
-                <select
-                  id="start-day-select"
-                  className="select"
-                  value={startDayOfWeek}
-                  onChange={(e) => setStartDayOfWeek(Number(e.target.value))}
-                >
-                  {DAY_NAMES_FULL.map((d, idx) => (
-                    <option key={d} value={idx}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-field" style={{ marginBottom: 0 }}>
-                <label htmlFor="reminder-hour-select" className="form-label">
-                  Heure des rappels
-                </label>
-                <select
-                  id="reminder-hour-select"
-                  className="select tabular"
-                  value={reminderHour}
-                  onChange={(e) => setReminderHour(Number(e.target.value))}
-                >
-                  {[7, 8, 9, 10, 12, 14, 18, 20].map((h) => (
-                    <option key={h} value={h}>
-                      {String(h).padStart(2, '0')}h00
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Step: Reminder days & Release suggestion */}
-          <div className="wizard-block">
-            <div className="wizard-block-head">
-              <Bell size={16} color="var(--emerald)" />
-              <strong>Règles de rappel personnalisées</strong>
-            </div>
-
-            <div className="form-field" style={{ marginBottom: 12 }}>
-              <span className="form-label">Jours de rappel (lecteurs non validés)</span>
-              <div className="day-chip-row">
-                {DAY_NAMES_SHORT.map((short, idx) => {
-                  const active = reminderDays.includes(idx);
-                  return (
-                    <button
-                      key={short}
-                      type="button"
-                      className={`day-chip ${active ? 'is-active' : ''}`}
-                      onClick={() => toggleReminderDay(idx)}
-                      aria-pressed={active}
-                    >
-                      {short}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="form-field" style={{ marginBottom: 12 }}>
-              <span className="form-label">
-                Jours de rappel collectif (à tous les participants)
-              </span>
-              <div className="day-chip-row">
-                {DAY_NAMES_SHORT.map((short, idx) => {
-                  const active = remindAllDays.includes(idx);
-                  return (
-                    <button
-                      key={`all-${short}`}
-                      type="button"
-                      className={`day-chip ${active ? 'is-all' : ''}`}
-                      onClick={() => toggleRemindAllDay(idx)}
-                      aria-pressed={active}
-                    >
-                      {short}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="form-field" style={{ marginBottom: 12 }}>
-              <label htmlFor="release-day-select" className="form-label">
-                Jour de suggestion de libération
-              </label>
-              <select
-                id="release-day-select"
-                className="select"
-                value={releaseSuggestionDay === null ? 'none' : String(releaseSuggestionDay)}
-                onChange={(e) =>
-                  setReleaseSuggestionDay(e.target.value === 'none' ? null : Number(e.target.value))
-                }
-              >
-                <option value="none">Désactivé</option>
-                {DAY_NAMES_FULL.map((d, idx) => (
-                  <option key={d} value={idx}>
-                    {d} (demande de confirmer ou libérer le juz)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="channel-row">
-              <label className="channel-check">
-                <input
-                  type="checkbox"
-                  checked={pushEnabled}
-                  onChange={(e) => setPushEnabled(e.target.checked)}
-                />
-                <Smartphone size={15} color="var(--emerald)" />
-                <span>Notifications téléphone / in-app</span>
-              </label>
-              <label className="channel-check">
-                <input
-                  type="checkbox"
-                  checked={emailEnabled}
-                  onChange={(e) => setEmailEnabled(e.target.checked)}
-                />
-                <Mail size={15} color="var(--emerald)" />
-                <span>Rappels par email</span>
-              </label>
             </div>
           </div>
 
@@ -342,12 +215,169 @@ export function CreateCommunityModal({
             <span>
               Cycle de {formatDurationLabel(durationDays)} ({DAY_NAMES_FULL[startDayOfWeek]} →{' '}
               {DAY_NAMES_FULL[closingDayOfWeek]}). Rappels : {formatDayList(reminderDays)}
-              {remindAllDays.length > 0 ? ` (à tous : ${formatDayList(remindAllDays)})` : ''}.
+              {remindAllDays.length > 0 ? ` (tous : ${formatDayList(remindAllDays)})` : ''}.
               {releaseSuggestionDay !== null
                 ? ` Suggestion de libération : ${DAY_NAMES_FULL[releaseSuggestionDay]}.`
                 : ''}
             </span>
           </div>
+
+          <button
+            type="button"
+            className="advanced-toggle-btn"
+            onClick={() => setShowAdvanced((prev) => !prev)}
+            aria-expanded={showAdvanced}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <Bell size={15} color="var(--emerald)" />
+              <span>Personnaliser les règles de rappel (optionnel)</span>
+            </span>
+            {showAdvanced ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
+
+          {showAdvanced && (
+            <div className="wizard-block">
+              {customMode && (
+                <div className="form-field" style={{ marginBottom: 12 }}>
+                  <label htmlFor="custom-days" className="form-label">
+                    Nombre de jours (entre 3 et 180)
+                  </label>
+                  <input
+                    id="custom-days"
+                    type="number"
+                    min={3}
+                    max={180}
+                    className="input tabular"
+                    style={{ maxWidth: 160 }}
+                    value={durationDays}
+                    onChange={(e) => setDurationDays(Number(e.target.value) || 7)}
+                  />
+                </div>
+              )}
+
+              <div className="form-row" style={{ marginBottom: 12 }}>
+                <div className="form-field" style={{ marginBottom: 0 }}>
+                  <label htmlFor="start-day-select" className="form-label">
+                    Jour de début
+                  </label>
+                  <select
+                    id="start-day-select"
+                    className="select"
+                    value={startDayOfWeek}
+                    onChange={(e) => setStartDayOfWeek(Number(e.target.value))}
+                  >
+                    {DAY_NAMES_FULL.map((d, idx) => (
+                      <option key={d} value={idx}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-field" style={{ marginBottom: 0 }}>
+                  <label htmlFor="reminder-hour-select" className="form-label">
+                    Heure des rappels
+                  </label>
+                  <select
+                    id="reminder-hour-select"
+                    className="select tabular"
+                    value={reminderHour}
+                    onChange={(e) => setReminderHour(Number(e.target.value))}
+                  >
+                    {[7, 8, 9, 10, 12, 14, 18, 20].map((h) => (
+                      <option key={h} value={h}>
+                        {String(h).padStart(2, '0')}h00
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-field" style={{ marginBottom: 12 }}>
+                <span className="form-label">Jours de rappel (lecteurs non validés)</span>
+                <div className="day-chip-row">
+                  {DAY_NAMES_SHORT.map((short, idx) => {
+                    const active = reminderDays.includes(idx);
+                    return (
+                      <button
+                        key={short}
+                        type="button"
+                        className={`day-chip ${active ? 'is-active' : ''}`}
+                        onClick={() => toggleReminderDay(idx)}
+                        aria-pressed={active}
+                      >
+                        {short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="form-field" style={{ marginBottom: 12 }}>
+                <span className="form-label">
+                  Rappel collectif (tous les participants)
+                </span>
+                <div className="day-chip-row">
+                  {DAY_NAMES_SHORT.map((short, idx) => {
+                    const active = remindAllDays.includes(idx);
+                    return (
+                      <button
+                        key={`all-${short}`}
+                        type="button"
+                        className={`day-chip ${active ? 'is-all' : ''}`}
+                        onClick={() => toggleRemindAllDay(idx)}
+                        aria-pressed={active}
+                      >
+                        {short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="form-field" style={{ marginBottom: 12 }}>
+                <label htmlFor="release-day-select" className="form-label">
+                  Jour de suggestion de libération
+                </label>
+                <select
+                  id="release-day-select"
+                  className="select"
+                  value={releaseSuggestionDay === null ? 'none' : String(releaseSuggestionDay)}
+                  onChange={(e) =>
+                    setReleaseSuggestionDay(e.target.value === 'none' ? null : Number(e.target.value))
+                  }
+                >
+                  <option value="none">Désactivé</option>
+                  {DAY_NAMES_FULL.map((d, idx) => (
+                    <option key={d} value={idx}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="channel-row">
+                <label className="channel-check">
+                  <input
+                    type="checkbox"
+                    checked={pushEnabled}
+                    onChange={(e) => setPushEnabled(e.target.checked)}
+                  />
+                  <Smartphone size={15} color="var(--emerald)" />
+                  <span>Notifications in-app</span>
+                </label>
+                <label className="channel-check">
+                  <input
+                    type="checkbox"
+                    checked={emailEnabled}
+                    onChange={(e) => setEmailEnabled(e.target.checked)}
+                  />
+                  <Mail size={15} color="var(--emerald)" />
+                  <span>Rappels par email</span>
+                </label>
+              </div>
+            </div>
+          )}
 
           {error && <p className="form-error">{error}</p>}
 

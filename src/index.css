@@ -38,8 +38,8 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-arabic-quran: 'Amiri Quran', 'Noto Naskh Arabic', serif;
-  --font-arabic-ui: 'Noto Naskh Arabic', 'Amiri Quran', serif;
+  --font-arabic-quran: 'Scheherazade New', serif;
+  --font-arabic-ui: 'Scheherazade New', serif;
 
   /* 3-step body scale */
   --text-heading: 1.125rem;
@@ -100,39 +100,41 @@ a {
   direction: rtl;
   unicode-bidi: isolate;
   letter-spacing: 0;
-  word-spacing: 0.08em;
+  word-spacing: 0.05em;
   font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1, 'ccmp' 1, 'mark' 1, 'mkmk' 1;
   text-rendering: optimizeLegibility;
 }
 
 .arabic {
-  line-height: 1.85;
+  line-height: 1.65;
 }
 
 .arabic-display {
-  font-size: 1.35rem;
-  line-height: 1.9;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.6;
   color: var(--gold);
   margin-top: 2px;
 }
 
 .arabic-inline {
   font-family: var(--font-arabic-ui);
-  font-size: 1.125rem;
+  font-size: 1.25rem;
   font-weight: 600;
-  line-height: 1.75;
+  line-height: 1.55;
   color: var(--emerald);
 }
 
 .arabic-drawer {
-  font-size: 1.55rem;
-  line-height: 1.95;
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 1.65;
   color: var(--emerald);
 }
 
 .arabic-footer {
-  font-size: 1.3rem;
-  line-height: 2;
+  font-size: 1.45rem;
+  line-height: 1.7;
   color: var(--emerald);
 }
 
@@ -974,13 +976,13 @@ a {
   direction: rtl;
   unicode-bidi: isolate;
   text-align: right;
-  font-size: 1.28rem;
+  font-size: 1.42rem;
+  font-weight: 600;
   letter-spacing: 0;
-  word-spacing: 0.08em;
+  word-spacing: 0.05em;
   color: var(--emerald);
-  line-height: 1.95;
-  padding-top: 2px;
-  padding-bottom: 4px;
+  line-height: 1.65;
+  padding: 2px 0;
   font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1, 'ccmp' 1, 'mark' 1, 'mkmk' 1;
 }
 
@@ -3278,9 +3280,152 @@ a {
   gap: 8px;
 }
 
+/* Calm static day pill, Mes juz quick bar, collapsible advanced rules */
+.day-pill.is-static {
+  cursor: default;
+}
+
+.day-pill.is-static:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.day-pill.is-static.is-reminder-day:hover {
+  background: rgba(245, 190, 95, 0.11);
+}
+
+.day-pill.is-static.is-friday:hover {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.day-pill.is-static.is-saturday:hover {
+  background: rgba(229, 200, 133, 0.12);
+}
+
+.day-pill.is-static.is-today:hover {
+  background: #ffffff;
+}
+
+.my-juz-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.my-juz-bar-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.my-juz-bar-label strong {
+  font-size: var(--text-body);
+  color: var(--emerald);
+}
+
+.my-juz-bar-label span {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.my-juz-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.my-juz-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+}
+
+.my-juz-pill:hover {
+  border-color: var(--emerald);
+  background: var(--emerald-soft);
+}
+
+.my-juz-pill.is-done {
+  border-color: var(--gold-border);
+  background: var(--gold-soft);
+  color: #6b4f18;
+}
+
+.my-juz-pill-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: transparent;
+}
+
+.my-juz-pill-check.is-checked {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: #ffffff;
+}
+
+.quick-hint-line {
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  font-size: var(--text-sm);
+  border: 1px solid var(--border-strong);
+}
+
+.advanced-toggle-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.advanced-toggle-btn:hover {
+  background: var(--surface-subtle);
+  border-color: var(--emerald);
+}
+
 @media (max-width: 600px) {
   .duration-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .btn-primary,
+  .btn-gold {
+    min-height: 44px;
+  }
+  .my-juz-pill {
+    min-height: 40px;
   }
 }
 

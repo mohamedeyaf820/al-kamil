@@ -165,7 +165,7 @@ export function RemindersView({
         </div>
 
         <div className="simulator-bar">
-          <span className="simulator-label">Tester un jour :</span>
+          <span className="simulator-label">Aperçu d'un autre jour (test) :</span>
           <div className="segmented is-wrap" role="group" aria-label="Simulateur de jour">
             {DAY_NAMES_SHORT.map((short, idx) => (
               <button
@@ -318,7 +318,7 @@ export function RemindersView({
                           </div>
                         </div>
 
-                        {(cand.user.id === currentUserId || isAdmin) && (
+                        {cand.user.id === currentUserId && (
                           <button
                             type="button"
                             className="btn-secondary btn-sm"
@@ -366,7 +366,11 @@ export function RemindersView({
                           target="_blank"
                           rel="noreferrer"
                           className="btn-whatsapp btn-sm"
-                          onClick={() => onLogReminder(cand.user, cand.pendingJuz, 'whatsapp')}
+                          onClick={() => {
+                            if (isAdmin || cand.user.id === currentUserId) {
+                              onLogReminder(cand.user, cand.pendingJuz, 'whatsapp');
+                            }
+                          }}
                         >
                           <MessageCircle size={14} />
                           <span>WhatsApp</span>
@@ -377,21 +381,25 @@ export function RemindersView({
                           className="btn-secondary btn-sm"
                           onClick={() => {
                             onCopyText(cand.whatsappMessage, `Rappel copié pour ${cand.user.name}.`);
-                            onLogReminder(cand.user, cand.pendingJuz, 'clipboard');
+                            if (isAdmin || cand.user.id === currentUserId) {
+                              onLogReminder(cand.user, cand.pendingJuz, 'clipboard');
+                            }
                           }}
                         >
                           <Copy size={13} />
                           <span>Copier</span>
                         </button>
 
-                        <button
-                          type="button"
-                          className="btn-secondary btn-sm"
-                          onClick={() => onLogReminder(cand.user, cand.pendingJuz, 'manual')}
-                        >
-                          <Check size={13} />
-                          <span>{cand.alreadyRemindedThisWeek ? 'Rappelé' : 'Marquer'}</span>
-                        </button>
+                        {(isAdmin || cand.user.id === currentUserId) && (
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm"
+                            onClick={() => onLogReminder(cand.user, cand.pendingJuz, 'manual')}
+                          >
+                            <Check size={13} />
+                            <span>{cand.alreadyRemindedThisWeek ? 'Rappelé' : 'Marquer'}</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"

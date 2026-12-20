@@ -140,7 +140,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
 
         <p className="auth-desc">
           {mode === 'signup'
-            ? 'Crée ton compte sécurisé pour rejoindre ou créer une communauté Kamil.'
+            ? 'Crée ton compte sécurisé pour rejoindre ou créer une communauté de Khatm.'
             : mode === 'reset'
             ? 'Entre ton email pour recevoir un lien de réinitialisation.'
             : 'Connecte-toi pour suivre tes juz, valider ta lecture et recevoir tes rappels.'}
