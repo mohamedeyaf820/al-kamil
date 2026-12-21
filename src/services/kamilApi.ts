@@ -19,6 +19,7 @@ interface DbProfile {
   phone: string;
   contact_email: string;
   reminders_muted: boolean;
+  preferred_reminder_hour: number | null;
   email_opt_in: boolean | null;
   push_opt_in: boolean | null;
   created_at: string;
@@ -54,6 +55,7 @@ interface DbMember {
   community_id: string;
   user_id: string;
   role: 'admin' | 'guest';
+  reminders_muted: boolean | null;
 }
 
 interface DbJuz {
@@ -119,7 +121,7 @@ export async function fetchWorkspaceData(): Promise<{
   const [commRes, membersRes, profilesRes, juzRes, logsRes, archRes, notifRes] =
     await Promise.all([
       supabase.from('kamil_communities').select('*').order('created_at', { ascending: false }),
-      supabase.from('kamil_members').select('community_id, user_id, role'),
+      supabase.from('kamil_members').select('community_id, user_id, role, reminders_muted'),
       supabase.rpc('kamil_get_visible_profiles'),
       supabase.from('kamil_juz_assignments').select('*').order('juz_number', { ascending: true }),
       supabase.from('kamil_logs').select('*').order('sent_at', { ascending: false }).limit(200),
@@ -145,6 +147,8 @@ export async function fetchWorkspaceData(): Promise<{
     phone: p.phone,
     contactEmail: p.contact_email ?? '',
     remindersMuted: p.reminders_muted,
+    preferredReminderHour:
+      p.preferred_reminder_hour === undefined ? null : p.preferred_reminder_hour,
     emailOptIn: p.email_opt_in ?? true,
     pushOptIn: p.push_opt_in ?? true,
     createdAt: p.created_at,
@@ -230,6 +234,9 @@ export async function fetchWorkspaceData(): Promise<{
       new Set([c.created_by_user_id, ...members.map((m) => m.user_id)])
     );
     const adminUserIds = members.filter((m) => m.role === 'admin').map((m) => m.user_id);
+    const mutedMemberUserIds = members
+      .filter((m) => Boolean(m.reminders_muted))
+      .map((m) => m.user_id);
     if (!adminUserIds.includes(c.created_by_user_id)) {
       adminUserIds.push(c.created_by_user_id);
     }
@@ -245,6 +252,7 @@ export async function fetchWorkspaceData(): Promise<{
       createdByUserId: c.created_by_user_id,
       adminUserIds,
       memberUserIds,
+      mutedMemberUserIds,
       createdAt: c.created_at,
       roundNumber: c.round_number,
       currentWeekId: c.current_week_id,
@@ -436,6 +444,7 @@ export async function apiUpdateProfile(
     phone?: string;
     contactEmail?: string;
     remindersMuted?: boolean;
+    preferredReminderHour?: number | null;
     emailOptIn?: boolean;
     pushOptIn?: boolean;
   }
@@ -445,6 +454,9 @@ export async function apiUpdateProfile(
   if (patch.phone !== undefined) dbPatch.phone = patch.phone;
   if (patch.contactEmail !== undefined) dbPatch.contact_email = patch.contactEmail;
   if (patch.remindersMuted !== undefined) dbPatch.reminders_muted = patch.remindersMuted;
+  if (patch.preferredReminderHour !== undefined) {
+    dbPatch.preferred_reminder_hour = patch.preferredReminderHour;
+  }
   if (patch.emailOptIn !== undefined) dbPatch.email_opt_in = patch.emailOptIn;
   if (patch.pushOptIn !== undefined) dbPatch.push_opt_in = patch.pushOptIn;
 
@@ -658,6 +670,19 @@ export interface ResetCodeResult {
   expiresAt: string;
   targetName: string;
   targetPhone: string;
+}
+
+export async function apiSetMemberMute(
+  communityId: string,
+  userId: string,
+  muted: boolean
+): Promise<void> {
+  const { error } = await supabase
+    .from('kamil_members')
+    .update({ reminders_muted: muted })
+    .eq('community_id', communityId)
+    .eq('user_id', userId);
+  if (error) throw error;
 }
 
 export async function apiGenerateResetCode(

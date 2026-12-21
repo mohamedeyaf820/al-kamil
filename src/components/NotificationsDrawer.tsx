@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Bell, CheckCheck, HandHeart, RotateCw, X } from 'lucide-react';
+import { Bell, Check, CheckCheck, HandHeart, RotateCw, X } from 'lucide-react';
 import type { AppNotification } from '../types/kamil';
 import { formatTimeStamp } from '../utils/cycle';
 
@@ -10,6 +10,8 @@ interface NotificationsDrawerProps {
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onOpenJuzFromNotif: (communityId: string, juzNumber: number | null, notifId: string) => void;
+  onQuickValidateJuz?: (communityId: string, juzNumber: number, notifId: string) => void;
+  pendingMineByKey?: Set<string>;
 }
 
 export function NotificationsDrawer({
@@ -19,6 +21,8 @@ export function NotificationsDrawer({
   onMarkRead,
   onMarkAllRead,
   onOpenJuzFromNotif,
+  onQuickValidateJuz,
+  pendingMineByKey,
 }: NotificationsDrawerProps) {
   useEffect(() => {
     if (!isOpen) return;
@@ -101,6 +105,19 @@ export function NotificationsDrawer({
                   </div>
 
                   <div className="notif-actions">
+                    {onQuickValidateJuz &&
+                      n.juzNumber &&
+                      n.type !== 'juz_available' &&
+                      pendingMineByKey?.has(`${n.communityId}:${n.juzNumber}`) && (
+                        <button
+                          type="button"
+                          className="btn-primary btn-sm"
+                          onClick={() => onQuickValidateJuz(n.communityId, n.juzNumber!, n.id)}
+                        >
+                          <Check size={14} />
+                          <span>J'ai terminé Juz {n.juzNumber}</span>
+                        </button>
+                      )}
                     {n.type === 'juz_available' && n.juzNumber && (
                       <button
                         type="button"

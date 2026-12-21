@@ -113,6 +113,44 @@ export function ParticipantsView({
         </button>
       </div>
 
+      {isAdmin && data.some((d) => d.pending.length > 0 && !d.user.remindersMuted && d.user.phone) && (
+        <div className="card-box" style={{ marginBottom: 16 }}>
+          <h3 className="card-box-title" style={{ fontSize: 'var(--text-sm)', marginBottom: 8 }}>
+            À relancer maintenant (1 clic WhatsApp)
+          </h3>
+          <div className="closing-share-actions">
+            {data
+              .filter((d) => d.pending.length > 0 && !d.user.remindersMuted && d.user.phone)
+              .map(({ user, pending }) => {
+                const pNums = pending.map((a) => a.juzNumber);
+                const msg = buildPersonalReminderMessage(
+                  user.name,
+                  pNums,
+                  communityName,
+                  weekId,
+                  durationDays,
+                  stage === 'none' ? 'pending' : stage
+                );
+                return (
+                  <a
+                    key={`nudge-${user.id}`}
+                    href={buildWhatsAppUrl(user.phone, msg)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-whatsapp btn-sm"
+                    onClick={() => onLogReminder(user, pNums, 'whatsapp')}
+                  >
+                    <MessageCircle size={14} />
+                    <span>
+                      {user.name} ({pNums.length})
+                    </span>
+                  </a>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
       {data.length === 0 ? (
         <div className="panel empty-state">
           <strong>Aucun membre pour ce Khatm</strong>

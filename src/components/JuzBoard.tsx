@@ -62,28 +62,39 @@ export function JuzBoard({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  const visible = assignments.filter((assignment) => {
-    if (filter === 'available' && assignment.userId) return false;
-    if (filter === 'in_progress' && (!assignment.userId || assignment.completed)) return false;
-    if (filter === 'completed' && !assignment.completed) return false;
-    if (filter === 'mine' && assignment.userId !== currentUserId) return false;
+  const visible = assignments
+    .filter((assignment) => {
+      if (filter === 'available' && assignment.userId) return false;
+      if (filter === 'in_progress' && (!assignment.userId || assignment.completed)) return false;
+      if (filter === 'completed' && !assignment.completed) return false;
+      if (filter === 'mine' && assignment.userId !== currentUserId) return false;
 
-    if (!normalizedQuery) return true;
-    const meta = getJuzMeta(assignment.juzNumber);
-    const readerName = assignment.userId ? usersById.get(assignment.userId)?.name ?? '' : '';
-    const hay = [
-      String(assignment.juzNumber),
-      `juz ${assignment.juzNumber}`,
-      meta.transliteration,
-      meta.arabicName,
-      meta.startRef,
-      meta.endRef,
-      readerName,
-    ]
-      .join(' ')
-      .toLowerCase();
-    return hay.includes(normalizedQuery);
-  });
+      if (!normalizedQuery) return true;
+      const meta = getJuzMeta(assignment.juzNumber);
+      const readerName = assignment.userId ? usersById.get(assignment.userId)?.name ?? '' : '';
+      const hay = [
+        String(assignment.juzNumber),
+        `juz ${assignment.juzNumber}`,
+        meta.transliteration,
+        meta.arabicName,
+        meta.startRef,
+        meta.endRef,
+        readerName,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(normalizedQuery);
+    })
+    .sort((a, b) => {
+      if (filter !== 'all') return a.juzNumber - b.juzNumber;
+      const rank = (x: JuzAssignment) => {
+        if (x.userId === currentUserId && !x.completed) return 0; // Mes juz à lire d'abord
+        if (x.userId && !x.completed) return 1; // En cours
+        if (!x.userId) return 2; // Libres
+        return 3; // Déjà validés en bas
+      };
+      return rank(a) - rank(b) || a.juzNumber - b.juzNumber;
+    });
 
   const filters: { id: JuzFilter; label: string; count: number }[] = [
     { id: 'all', label: 'Tous', count: counts.all },

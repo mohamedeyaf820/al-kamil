@@ -52,6 +52,7 @@ import {
   apiRotateInviteCode,
   apiSavePushSubscription,
   apiSendNotifications,
+  apiSetMemberMute,
   apiToggleAdminRole,
   apiToggleComplete,
   apiToggleHalfDone,
@@ -300,6 +301,37 @@ export function App() {
     };
   }, []);
 
+  // Capture ?join=CODE from URL so invited users land directly inside the Khatm
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const rawCode = params.get('join');
+    if (rawCode && rawCode.trim()) {
+      window.sessionStorage.setItem('al_kamil_pending_join', rawCode.trim().toUpperCase());
+      params.delete('join');
+      const qs = params.toString();
+      const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, []);
+
+  // Auto-join pending ?join=CODE once authenticated
+  useEffect(() => {
+    if (!session?.user) return;
+    const pending = window.sessionStorage.getItem('al_kamil_pending_join');
+    if (!pending) return;
+    window.sessionStorage.removeItem('al_kamil_pending_join');
+    apiJoinByCode(pending)
+      .then(async (commId) => {
+        await refreshData(true);
+        setActiveCommunityId(commId);
+        setActiveTab('board');
+        showToast(`Bienvenue dans le Khatm (${pending}) !`, 'gold');
+      })
+      .catch((err) => {
+        showToast(extractErrorMessage(err), 'error');
+      });
+  }, [session, refreshData, showToast]);
+
   // Load recent automatic cron runs for the active community
   useEffect(() => {
     if (!session?.user || !activeCommunityId) return;
@@ -331,6 +363,7 @@ export function App() {
         (session.user.user_metadata?.contact_email as string | undefined) ||
         (isSyntheticEmail ? '' : rawEmail),
       remindersMuted: false,
+      preferredReminderHour: null,
       emailOptIn: true,
       pushOptIn: true,
       createdAt: session.user.created_at,
@@ -394,6 +427,19 @@ export function App() {
       activeDayIndex
     );
   }, [activeCommunity, communityMembers, activeDayIndex]);
+
+  const pendingMineByKey = useMemo(() => {
+    const set = new Set<string>();
+    if (!currentUser) return set;
+    for (const c of communities) {
+      for (const a of c.assignments) {
+        if (a.userId === currentUser.id && !a.completed) {
+          set.add(`${c.id}:${a.juzNumber}`);
+        }
+      }
+    }
+    return set;
+  }, [communities, currentUser]);
 
   const unreadNotifCount = useMemo(
     () => notifications.filter((n) => !n.readAt).length,
@@ -714,7 +760,13 @@ export function App() {
   const handleUpdateUser = useCallback(
     async (
       userId: string,
-      patch: { name?: string; phone?: string; contactEmail?: string; remindersMuted?: boolean }
+      patch: {
+        name?: string;
+        phone?: string;
+        contactEmail?: string;
+        remindersMuted?: boolean;
+        preferredReminderHour?: number | null;
+      }
     ) => {
       try {
         await apiUpdateProfile(userId, patch);
@@ -894,6 +946,38 @@ export function App() {
       setAutoRunBusy(false);
     }
   }, [activeCommunity, currentUserIsAdmin, refreshData, showToast]);
+
+  const handleToggleCommunityMute = useCallback(
+    async (muted: boolean) => {
+      if (!activeCommunity || !currentUser) return;
+      try {
+        await apiSetMemberMute(activeCommunity.id, currentUser.id, muted);
+        await refreshData(true);
+        showToast(
+          muted
+            ? `Mode calme activé pour « ${activeCommunity.name} ».`
+            : `Rappels réactivés pour « ${activeCommunity.name} ».`
+        );
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUser, refreshData, showToast]
+  );
+
+  const handleQuickValidateFromNotif = useCallback(
+    async (communityId: string, juzNumber: number, notifId: string) => {
+      try {
+        await apiToggleComplete(communityId, juzNumber, true);
+        await apiMarkNotificationRead(notifId);
+        await refreshData(true);
+        showToast(`Alhamdulillah ! Juz ${juzNumber} validé.`, 'gold');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [refreshData, showToast]
+  );
 
   const handleToggleHalfDone = useCallback(
     async (juzNumber: number, nextHalfDone: boolean) => {
@@ -1095,6 +1179,8 @@ export function App() {
             onMarkRead={(id) => void handleMarkNotifRead(id)}
             onMarkAllRead={() => void handleMarkAllNotifRead()}
             onOpenJuzFromNotif={handleOpenJuzFromNotif}
+            onQuickValidateJuz={(cid, jn, nid) => void handleQuickValidateFromNotif(cid, jn, nid)}
+            pendingMineByKey={pendingMineByKey}
           />
         </Suspense>
         {toasts.length > 0 && (
@@ -1479,10 +1565,12 @@ export function App() {
           onMarkRead={(id) => void handleMarkNotifRead(id)}
           onMarkAllRead={() => void handleMarkAllNotifRead()}
           onOpenJuzFromNotif={handleOpenJuzFromNotif}
+          onQuickValidateJuz={(cid, jn, nid) => void handleQuickValidateFromNotif(cid, jn, nid)}
+          pendingMineByKey={pendingMineByKey}
         />
 
         <SettingsModal
-          key={`settings-${settingsOpen}-${activeCommunity.name}-${currentUser.name}-${currentUser.phone}-${currentUser.contactEmail}`}
+          key={`settings-${settingsOpen}-${activeCommunity.name}-${currentUser.name}-${currentUser.phone}-${currentUser.contactEmail}-${currentUser.preferredReminderHour ?? 'd'}`}
           isOpen={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           communityName={activeCommunity.name}
@@ -1491,12 +1579,23 @@ export function App() {
           currentUserName={currentUser.name}
           currentUserPhone={currentUser.phone}
           currentUserEmail={currentUser.contactEmail}
+          preferredReminderHour={currentUser.preferredReminderHour}
+          communityMuted={activeCommunity.mutedMemberUserIds.includes(currentUser.id)}
           onUpdateCommunityName={(name) => void handleUpdateSettings({ name })}
-          onUpdateMyProfile={(name, phone, contactEmail) =>
-            void handleUpdateUser(currentUser.id, { name, phone, contactEmail })
+          onUpdateMyProfile={(name, phone, contactEmail, preferredReminderHour) =>
+            void handleUpdateUser(currentUser.id, {
+              name,
+              phone,
+              contactEmail,
+              preferredReminderHour,
+            })
           }
+          onToggleCommunityMute={(muted) => void handleToggleCommunityMute(muted)}
           onCopyCode={() =>
             handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
+          }
+          onCopyInviteLink={(text) =>
+            handleCopyText(text, 'Lien + code d’invitation copiés.')
           }
           onRotateCode={() => void handleRotateInviteCode()}
           onExportJson={() => {

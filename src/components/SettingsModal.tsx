@@ -1,5 +1,19 @@
 import { useEffect, useState } from 'react';
-import { BellRing, Copy, Download, LogOut, RefreshCw, ShieldCheck, Smartphone, UserRound, X } from 'lucide-react';
+import {
+  BellOff,
+  BellRing,
+  Clock,
+  Copy,
+  Download,
+  LogOut,
+  MessageCircle,
+  RefreshCw,
+  Share2,
+  ShieldCheck,
+  Smartphone,
+  UserRound,
+  X,
+} from 'lucide-react';
 import { COUNTRY_CODES, isValidE164, normalizePhone, splitDialCode } from '../utils/phone';
 
 interface SettingsModalProps {
@@ -11,9 +25,18 @@ interface SettingsModalProps {
   currentUserName: string;
   currentUserPhone: string;
   currentUserEmail: string;
+  preferredReminderHour: number | null;
+  communityMuted: boolean;
   onUpdateCommunityName: (name: string) => void;
-  onUpdateMyProfile: (name: string, phone: string, contactEmail: string) => void;
+  onUpdateMyProfile: (
+    name: string,
+    phone: string,
+    contactEmail: string,
+    preferredReminderHour: number | null
+  ) => void;
+  onToggleCommunityMute: (muted: boolean) => void;
   onCopyCode: () => void;
+  onCopyInviteLink: (text: string) => void;
   onRotateCode: () => void;
   onExportJson: () => void;
   onLogout: () => void;
@@ -34,9 +57,13 @@ export function SettingsModal({
   currentUserName,
   currentUserPhone,
   currentUserEmail,
+  preferredReminderHour,
+  communityMuted,
   onUpdateCommunityName,
   onUpdateMyProfile,
+  onToggleCommunityMute,
   onCopyCode,
+  onCopyInviteLink,
   onRotateCode,
   onExportJson,
   onLogout,
@@ -53,6 +80,9 @@ export function SettingsModal({
   const [dialCode, setDialCode] = useState(parsed.dialCode);
   const [myPhoneLocal, setMyPhoneLocal] = useState(parsed.local);
   const [myEmail, setMyEmail] = useState(currentUserEmail);
+  const [myHour, setMyHour] = useState<string>(
+    preferredReminderHour === null ? 'default' : String(preferredReminderHour)
+  );
   const [profileError, setProfileError] = useState('');
 
   useEffect(() => {
@@ -108,7 +138,12 @@ export function SettingsModal({
               setProfileError('Adresse email facultative invalide.');
               return;
             }
-            onUpdateMyProfile(myName.trim(), e164, cleanEmail);
+            onUpdateMyProfile(
+              myName.trim(),
+              e164,
+              cleanEmail,
+              myHour === 'default' ? null : Number(myHour)
+            );
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
@@ -185,6 +220,26 @@ export function SettingsModal({
             />
           </div>
 
+          <div className="form-field" style={{ marginBottom: 10 }}>
+            <label htmlFor="my-hour-select" className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Clock size={14} color="var(--emerald)" />
+              <span>Mon heure de rappel préférée (UTC/Dakar)</span>
+            </label>
+            <select
+              id="my-hour-select"
+              className="select"
+              value={myHour}
+              onChange={(e) => setMyHour(e.target.value)}
+            >
+              <option value="default">Même heure que le Khatm</option>
+              {[6, 7, 8, 9, 10, 12, 13, 14, 16, 18, 19, 20, 21, 22].map((h) => (
+                <option key={h} value={h}>
+                  {String(h).padStart(2, '0')}:00
+                </option>
+              ))}
+            </select>
+          </div>
+
           {profileError && <p className="form-error" style={{ marginBottom: 8 }}>{profileError}</p>}
 
           <button type="submit" className="btn-primary btn-sm">
@@ -229,16 +284,86 @@ export function SettingsModal({
 
         <div className="setting-row" style={{ marginTop: 10 }}>
           <div>
-            <div className="setting-label">Code d'invitation</div>
-            <div className="setting-hint tabular">
-              Partage « {communityCode} » pour inviter des lecteurs
+            <div className="setting-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <BellOff size={14} color="var(--emerald)" />
+              <span>Mode calme sur ce Khatm</span>
+            </div>
+            <div className="setting-hint">
+              Coupe les rappels uniquement pour « {communityName} ».
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button type="button" className="btn-secondary btn-sm" onClick={onCopyCode}>
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={communityMuted}
+              onChange={(e) => onToggleCommunityMute(e.target.checked)}
+            />
+            <span className="switch-track"><span className="switch-thumb" /></span>
+          </label>
+        </div>
+
+        <div className="settings-section-card" style={{ marginTop: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+            <strong style={{ fontSize: 'var(--text-sm)' }}>Inviter sur WhatsApp / Réseaux sociaux</strong>
+            <span className="code-badge tabular">{communityCode}</span>
+          </div>
+          <p className="setting-hint" style={{ marginBottom: 10 }}>
+            Lien direct : <strong>{`https://al-kamil-mocha.vercel.app/?join=${communityCode}`}</strong>
+          </p>
+          <div className="closing-share-actions">
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() =>
+                onCopyInviteLink(
+                  `Rejoins notre Khatm « ${communityName} » sur Al-Kamil !\nCode : ${communityCode}\nLien direct : https://al-kamil-mocha.vercel.app/?join=${communityCode}`
+                )
+              }
+            >
               <Copy size={14} />
-              <span>Copier</span>
+              <span>Lien + Code</span>
             </button>
+            <button type="button" className="btn-secondary btn-sm" onClick={onCopyCode}>
+              <span>Code seul</span>
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                `Rejoins notre Khatm « ${communityName} » sur Al-Kamil !\nCode : ${communityCode}\nLien direct : https://al-kamil-mocha.vercel.app/?join=${communityCode}`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-whatsapp btn-sm"
+            >
+              <MessageCircle size={14} />
+              <span>WhatsApp</span>
+            </a>
+            <a
+              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
+                `Rejoins notre Khatm « ${communityName} » sur Al-Kamil (Code : ${communityCode}) https://al-kamil-mocha.vercel.app/?join=${communityCode}`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-secondary btn-sm"
+            >
+              <Share2 size={14} />
+              <span>X</span>
+            </a>
+            {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => {
+                  void navigator.share({
+                    title: `Khatm ${communityName} · Al-Kamil`,
+                    text: `Rejoins notre Khatm « ${communityName} » (Code : ${communityCode})`,
+                    url: `https://al-kamil-mocha.vercel.app/?join=${communityCode}`,
+                  });
+                }}
+              >
+                <Share2 size={14} />
+                <span>Autres…</span>
+              </button>
+            )}
             {isAdmin && (
               <button
                 type="button"

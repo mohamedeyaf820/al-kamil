@@ -13,6 +13,7 @@ export interface UserProfile {
   phone: string;
   contactEmail: string;
   remindersMuted: boolean;
+  preferredReminderHour: number | null;
   emailOptIn: boolean;
   pushOptIn: boolean;
   createdAt: string;
@@ -135,6 +136,7 @@ export interface Community {
   createdByUserId: string | null;
   adminUserIds: string[];
   memberUserIds: string[];
+  mutedMemberUserIds: string[];
   createdAt: string;
   roundNumber: number;
   /** Start date YYYY-MM-DD of current cycle */
