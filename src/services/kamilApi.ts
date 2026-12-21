@@ -382,6 +382,7 @@ export async function apiAssignUser(
       completed: false,
       completed_at: null,
       completed_by_user_id: null,
+      half_done: false,
       friday_confirmed: null,
       released_for_help: false,
       released_by_name: null,

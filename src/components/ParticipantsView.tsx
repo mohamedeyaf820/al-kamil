@@ -19,6 +19,7 @@ import {
   canValidateJuz,
   isCommunityAdmin,
 } from '../utils/permissions';
+import { DEFAULT_DIAL_CODE, isValidE164, normalizePhone } from '../utils/phone';
 import { buildPersonalReminderMessage, buildWhatsAppUrl } from '../utils/reminders';
 
 interface ParticipantsViewProps {
@@ -70,6 +71,7 @@ export function ParticipantsView({
 }: ParticipantsViewProps) {
   const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
   const [phoneDraft, setPhoneDraft] = useState('');
+  const [phoneError, setPhoneError] = useState('');
 
   const availableCount = assignments.filter((a) => !a.userId).length;
 
@@ -268,24 +270,36 @@ export function ParticipantsView({
                 )}
 
                 {editingPhoneId === user.id && canEditOwnPhone && (
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      type="tel"
-                      className="input"
-                      placeholder="+33 6 12 34 56 78"
-                      value={phoneDraft}
-                      onChange={(e) => setPhoneDraft(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn-primary btn-sm"
-                      onClick={() => {
-                        onUpdateUser(user.id, { phone: phoneDraft.trim() });
-                        setEditingPhoneId(null);
-                      }}
-                    >
-                      OK
-                    </button>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        type="tel"
+                        className="input tabular"
+                        placeholder="+221 77 123 45 67"
+                        value={phoneDraft}
+                        onChange={(e) => {
+                          setPhoneDraft(e.target.value);
+                          setPhoneError('');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-primary btn-sm"
+                        onClick={() => {
+                          const e164 = normalizePhone(DEFAULT_DIAL_CODE, phoneDraft);
+                          if (!isValidE164(e164)) {
+                            setPhoneError('Numéro WhatsApp invalide (ex : +221 77 123 45 67).');
+                            return;
+                          }
+                          onUpdateUser(user.id, { phone: e164 });
+                          setPhoneError('');
+                          setEditingPhoneId(null);
+                        }}
+                      >
+                        OK
+                      </button>
+                    </div>
+                    {phoneError && <p className="form-error" style={{ margin: 0 }}>{phoneError}</p>}
                   </div>
                 )}
 
