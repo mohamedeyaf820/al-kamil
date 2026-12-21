@@ -46,27 +46,52 @@ export function buildPersonalReminderMessage(
   const endDate = getCycleEndDate(startDateId, durationDays);
   const endLabel = `${DAY_NAMES_FULL[endDate.getDay()].toLowerCase()} ${formatShortDate(endDate)}`;
   const juzText = formatJuzList(pendingJuz);
+  const juzLines = pendingJuz
+    .map((n) => `• Juz ${n} : https://mushafplus.com/lire/?juz=${n}`)
+    .join('\n');
 
   if (stage === 'release_suggestion') {
-    return (
-      `Salam ${userName}, petit point pour ${communityName}. ` +
-      `La clôture arrive ${endLabel}. Est-ce que tu pourras terminer ${juzText} d'ici là ? ` +
-      `Si tu ne peux pas, tu peux le libérer dans l'application pour le proposer à d'autres lecteurs.`
-    );
+    return [
+      `Salam ${userName},`,
+      ``,
+      `Petit point pour *${communityName}* — la clôture approche (*${endLabel}*).`,
+      ``,
+      `Est-ce que tu pourras terminer ${juzText} d'ici là ?`,
+      pendingJuz.length > 0 ? `\n${juzLines}` : '',
+      ``,
+      `Si tu ne peux pas, tu peux libérer ton juz sur Al-Kamil pour le proposer à d'autres lecteurs :`,
+      `https://al-kamil-mocha.vercel.app`,
+    ]
+      .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))
+      .join('\n');
   }
 
   if (stage === 'remind_all') {
-    return (
-      `Salam ${userName}, rappel collectif pour ${communityName} (clôture ${endLabel}). ` +
-      `Il te reste ${juzText} à valider. Qu'Allah facilite ta lecture.`
-    );
+    return [
+      `Salam ${userName},`,
+      ``,
+      `Rappel collectif pour *${communityName}*.`,
+      `Clôture prévue : *${endLabel}*.`,
+      ``,
+      `Il te reste ${juzText} à valider :`,
+      juzLines,
+      ``,
+      `Qu'Allah facilite ta lecture.`,
+      `Coche dès que c'est terminé : https://al-kamil-mocha.vercel.app`,
+    ].join('\n');
   }
 
-  return (
-    `Salam ${userName}, rappel de lecture pour ${communityName}. ` +
-    `Il te reste ${juzText} à lire avant la clôture (${endLabel}). ` +
-    `Coche dès que c'est terminé afin de ne plus recevoir de rappel.`
-  );
+  return [
+    `Salam ${userName},`,
+    ``,
+    `Rappel de lecture pour *${communityName}*.`,
+    ``,
+    `Il te reste ${juzText} à lire avant la clôture (*${endLabel}*) :`,
+    juzLines,
+    ``,
+    `Coche dès que c'est terminé afin de ne plus recevoir de rappel :`,
+    `https://al-kamil-mocha.vercel.app`,
+  ].join('\n');
 }
 
 export function buildGroupReminderMessage(
