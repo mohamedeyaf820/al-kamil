@@ -80,33 +80,45 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
       }
 
       setLoading(true);
-      const { data, error: signUpErr } = await supabase.auth.signUp({
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('phone-signup', {
+        body: {
+          fullName: cleanName,
+          phone: e164,
+          password,
+          contactEmail: cleanEmail,
+        },
+      });
+      if (fnErr || (fnData && typeof fnData === 'object' && 'error' in fnData && fnData.error)) {
+        setLoading(false);
+        let msg =
+          (fnData && typeof fnData === 'object' && 'error' in fnData && typeof fnData.error === 'string'
+            ? fnData.error
+            : fnErr?.message) || 'Impossible de créer le compte.';
+        if (fnErr && 'context' in fnErr) {
+          try {
+            const errBody = await (fnErr as { context?: Response }).context?.json();
+            if (errBody?.error && typeof errBody.error === 'string') msg = errBody.error;
+          } catch {
+            // keep fallback msg
+          }
+        }
+        setError(translateAuthError(msg));
+        return;
+      }
+
+      const { data, error: signInErr } = await supabase.auth.signInWithPassword({
         email: phoneToAuthEmail(e164),
         password,
-        options: {
-          data: {
-            full_name: cleanName,
-            phone: e164,
-            contact_email: cleanEmail,
-          },
-        },
       });
       setLoading(false);
 
-      if (signUpErr) {
-        setError(translateAuthError(signUpErr.message));
+      if (signInErr) {
+        setError(translateAuthError(signInErr.message));
         return;
       }
 
       if (data.session) {
         onAuthSuccess?.();
-      } else {
-        setInfoMessage(
-          "Compte créé, mais la confirmation d'email est encore activée dans Supabase Auth. Désactive « Confirm email » dans Supabase → Authentication → Providers → Email pour activer la connexion immédiate par téléphone."
-        );
-        setMode('login');
-        setLoginMethod('phone');
-        setPassword('');
       }
       return;
     }

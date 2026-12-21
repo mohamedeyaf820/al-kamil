@@ -17,8 +17,13 @@ export function translateAuthError(message: string): string {
   if (lower.includes('password should be at least')) {
     return 'Le mot de passe doit contenir au moins 6 caractères.';
   }
-  if (lower.includes('invalid email') || lower.includes('unable to validate email')) {
-    return 'Adresse email invalide.';
+  if (
+    lower.includes('invalid email') ||
+    lower.includes('unable to validate email') ||
+    lower.includes('email_address_invalid') ||
+    (lower.includes('email address') && lower.includes('is invalid'))
+  ) {
+    return 'Adresse email invalide ou refusée par le serveur.';
   }
   if (lower.includes('rate limit') || lower.includes('too many requests')) {
     return 'Trop de tentatives. Réessaie dans quelques instants.';
