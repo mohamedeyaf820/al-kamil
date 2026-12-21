@@ -583,6 +583,69 @@ export function RemindersView({
             </div>
 
             <div className="setting-row">
+              <div>
+                <div className="setting-label">Auto-libération si non confirmé</div>
+                <div className="setting-hint">
+                  Libère automatiquement le juz le jour choisi à l’heure limite.
+                </div>
+              </div>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  disabled={!isAdmin || settings.releaseSuggestionDay === null}
+                  checked={settings.autoReleaseEnabled}
+                  onChange={(e) => onUpdateSettings({ autoReleaseEnabled: e.target.checked })}
+                />
+                <span className="switch-track"><span className="switch-thumb" /></span>
+              </label>
+            </div>
+
+            {settings.autoReleaseEnabled && (
+              <div className="form-field" style={{ marginTop: 8, marginBottom: 10 }}>
+                <label htmlFor="rules-autorelease-hour" className="form-label" style={{ fontSize: '0.78rem' }}>
+                  Heure limite d’auto-libération (UTC/Dakar)
+                </label>
+                <select
+                  id="rules-autorelease-hour"
+                  className="select"
+                  disabled={!isAdmin}
+                  value={String(settings.autoReleaseHour)}
+                  onChange={(e) => onUpdateSettings({ autoReleaseHour: Number(e.target.value) })}
+                >
+                  {[12, 14, 16, 18, 19, 20, 21, 22, 23].map((h) => (
+                    <option key={h} value={h}>
+                      {String(h).padStart(2, '0')}:00
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="form-field" style={{ marginTop: 8, marginBottom: 10 }}>
+              <label htmlFor="rules-max-juz" className="form-label">
+                Plafond de juz par lecteur (levé les 2 derniers jours)
+              </label>
+              <select
+                id="rules-max-juz"
+                className="select"
+                disabled={!isAdmin}
+                value={settings.maxJuzPerUser === null ? 'none' : String(settings.maxJuzPerUser)}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    maxJuzPerUser: e.target.value === 'none' ? null : Number(e.target.value),
+                  })
+                }
+              >
+                <option value="none">Sans limite</option>
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <option key={n} value={n}>
+                    Max {n} juz / lecteur
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="setting-row">
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <Smartphone size={15} color="var(--emerald)" />
                 <span className="setting-label">Push / In-app</span>

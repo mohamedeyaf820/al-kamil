@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BellRing, Copy, Download, LogOut, ShieldCheck, Smartphone, UserRound, X } from 'lucide-react';
+import { BellRing, Copy, Download, LogOut, RefreshCw, ShieldCheck, Smartphone, UserRound, X } from 'lucide-react';
 import { COUNTRY_CODES, isValidE164, normalizePhone, splitDialCode } from '../utils/phone';
 
 interface SettingsModalProps {
@@ -14,6 +14,7 @@ interface SettingsModalProps {
   onUpdateCommunityName: (name: string) => void;
   onUpdateMyProfile: (name: string, phone: string, contactEmail: string) => void;
   onCopyCode: () => void;
+  onRotateCode: () => void;
   onExportJson: () => void;
   onLogout: () => void;
   pushSupported: boolean;
@@ -36,6 +37,7 @@ export function SettingsModal({
   onUpdateCommunityName,
   onUpdateMyProfile,
   onCopyCode,
+  onRotateCode,
   onExportJson,
   onLogout,
   pushSupported,
@@ -232,10 +234,23 @@ export function SettingsModal({
               Partage « {communityCode} » pour inviter des lecteurs
             </div>
           </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={onCopyCode}>
-            <Copy size={14} />
-            <span>Copier</span>
-          </button>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn-secondary btn-sm" onClick={onCopyCode}>
+              <Copy size={14} />
+              <span>Copier</span>
+            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                title="Générer un nouveau code d'invitation"
+                onClick={onRotateCode}
+              >
+                <RefreshCw size={14} />
+                <span>Régénérer</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {pushSupported && (

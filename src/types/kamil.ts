@@ -28,6 +28,7 @@ export interface JuzAssignment {
   note: string;
   /** Release-day availability response: true = confirmed to finish, null = pending */
   fridayConfirmed: boolean | null;
+  halfDone: boolean;
   releasedForHelp: boolean;
   releasedByName: string | null;
 }
@@ -48,6 +49,9 @@ export interface ReminderSettings {
   emailRemindersEnabled: boolean;
   pushRemindersEnabled: boolean;
   browserNotifications: boolean;
+  autoReleaseEnabled: boolean;
+  autoReleaseHour: number;
+  maxJuzPerUser: number | null;
 }
 
 export interface CommunityRulesPayload {

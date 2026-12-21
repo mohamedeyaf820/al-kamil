@@ -1,19 +1,36 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Award, BellRing, CheckCircle2, Copy, HandHeart, MessageCircle, Phone } from 'lucide-react';
+import { Award, BellRing, CheckCircle2, Copy, HandHeart, KeyRound, MessageCircle, Phone, X } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
-import { ClaimJuzModal } from './components/ClaimJuzModal';
-import { CloseRoundModal } from './components/CloseRoundModal';
 import { CommunitiesHub } from './components/CommunitiesHub';
 import { CycleBanner } from './components/CycleBanner';
 import { HeaderBar } from './components/HeaderBar';
-import { HistoryView } from './components/HistoryView';
 import { JuzBoard } from './components/JuzBoard';
-import { JuzDetailDrawer } from './components/JuzDetailDrawer';
-import { NotificationsDrawer } from './components/NotificationsDrawer';
-import { ParticipantsView } from './components/ParticipantsView';
-import { RemindersView } from './components/RemindersView';
-import { SettingsModal } from './components/SettingsModal';
+
+const ClaimJuzModal = lazy(() =>
+  import('./components/ClaimJuzModal').then((m) => ({ default: m.ClaimJuzModal }))
+);
+const CloseRoundModal = lazy(() =>
+  import('./components/CloseRoundModal').then((m) => ({ default: m.CloseRoundModal }))
+);
+const HistoryView = lazy(() =>
+  import('./components/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const JuzDetailDrawer = lazy(() =>
+  import('./components/JuzDetailDrawer').then((m) => ({ default: m.JuzDetailDrawer }))
+);
+const NotificationsDrawer = lazy(() =>
+  import('./components/NotificationsDrawer').then((m) => ({ default: m.NotificationsDrawer }))
+);
+const ParticipantsView = lazy(() =>
+  import('./components/ParticipantsView').then((m) => ({ default: m.ParticipantsView }))
+);
+const RemindersView = lazy(() =>
+  import('./components/RemindersView').then((m) => ({ default: m.RemindersView }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   apiAdminUndoValidation,
@@ -24,21 +41,26 @@ import {
   apiCreateCommunity,
   apiDeletePushSubscription,
   apiFetchCronRuns,
+  apiGenerateResetCode,
   apiGetVapidPublicKey,
   apiJoinByCode,
   apiLogReminder,
   apiMarkAllNotificationsRead,
   apiMarkNotificationRead,
   apiReleaseJuz,
+  apiRemoveMember,
+  apiRotateInviteCode,
   apiSavePushSubscription,
   apiSendNotifications,
   apiToggleAdminRole,
   apiToggleComplete,
+  apiToggleHalfDone,
   apiTriggerAutoReminders,
   apiUpdateCommunitySettings,
   apiUpdateNote,
   apiUpdateProfile,
   fetchWorkspaceData,
+  type ResetCodeResult,
 } from './services/kamilApi';
 import type {
   ActiveTab,
@@ -76,7 +98,7 @@ import {
   isValidE164,
   normalizePhone,
 } from './utils/phone';
-import { evaluateReminders } from './utils/reminders';
+import { buildWhatsAppUrl, evaluateReminders } from './utils/reminders';
 import { exportAppStateAsJson } from './utils/storage';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -135,6 +157,7 @@ export function App() {
   const [installPromptEvent, setInstallPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [cronRuns, setCronRuns] = useState<CronRunEntry[]>([]);
   const [autoRunBusy, setAutoRunBusy] = useState(false);
+  const [resetCodeModal, setResetCodeModal] = useState<ResetCodeResult | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback(
@@ -872,6 +895,70 @@ export function App() {
     }
   }, [activeCommunity, currentUserIsAdmin, refreshData, showToast]);
 
+  const handleToggleHalfDone = useCallback(
+    async (juzNumber: number, nextHalfDone: boolean) => {
+      if (!activeCommunity) return;
+      try {
+        await apiToggleHalfDone(activeCommunity.id, juzNumber, nextHalfDone);
+        await refreshData(true);
+        showToast(
+          nextHalfDone
+            ? `Juz ${juzNumber} : 1er Hizb (1/2) enregistré.`
+            : `Juz ${juzNumber} remis en cours.`
+        );
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, refreshData, showToast]
+  );
+
+  const handleRotateInviteCode = useCallback(async () => {
+    if (!activeCommunity || !currentUserIsAdmin) return;
+    try {
+      const nextCode = await apiRotateInviteCode(activeCommunity.id);
+      await refreshData(true);
+      showToast(`Nouveau code d’invitation : ${nextCode}`, 'gold');
+    } catch (err) {
+      showToast(extractErrorMessage(err), 'error');
+    }
+  }, [activeCommunity, currentUserIsAdmin, refreshData, showToast]);
+
+  const handleRemoveMember = useCallback(
+    async (target: UserProfile) => {
+      if (!activeCommunity || !currentUserIsAdmin) return;
+      if (
+        !window.confirm(
+          `Retirer ${target.name} de ce Khatm ? Ses juz non validés redeviendront libres.`
+        )
+      ) {
+        return;
+      }
+      try {
+        const released = await apiRemoveMember(activeCommunity.id, target.id);
+        await refreshData(true);
+        showToast(`${target.name} retiré (${released} juz libéré${released > 1 ? 's' : ''}).`);
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  const handleGenerateResetCode = useCallback(
+    async (target: UserProfile) => {
+      if (!activeCommunity || !currentUserIsAdmin) return;
+      try {
+        const res = await apiGenerateResetCode(activeCommunity.id, target.id);
+        setResetCodeModal(res);
+        showToast(`Code temporaire généré pour ${target.name} (15 min).`, 'gold');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUserIsAdmin, showToast]
+  );
+
   const handleConfirmCloseRound = useCallback(
     async (strategy: NextRoundStrategy) => {
       if (!activeCommunity || !currentUserIsAdmin) {
@@ -1000,14 +1087,16 @@ export function App() {
           onSwitchUser={() => void handleLogout()}
           onCopyCode={(code) => handleCopyText(code, `Code « ${code} » copié.`)}
         />
-        <NotificationsDrawer
-          isOpen={notifDrawerOpen}
-          onClose={() => setNotifDrawerOpen(false)}
-          notifications={notifications}
-          onMarkRead={(id) => void handleMarkNotifRead(id)}
-          onMarkAllRead={() => void handleMarkAllNotifRead()}
-          onOpenJuzFromNotif={handleOpenJuzFromNotif}
-        />
+        <Suspense fallback={null}>
+          <NotificationsDrawer
+            isOpen={notifDrawerOpen}
+            onClose={() => setNotifDrawerOpen(false)}
+            notifications={notifications}
+            onMarkRead={(id) => void handleMarkNotifRead(id)}
+            onMarkAllRead={() => void handleMarkAllNotifRead()}
+            onOpenJuzFromNotif={handleOpenJuzFromNotif}
+          />
+        </Suspense>
         {toasts.length > 0 && (
           <div className="toast-container" aria-live="polite">
             {toasts.map((t) => (
@@ -1261,62 +1350,66 @@ export function App() {
             />
           )}
 
-          {activeTab === 'participants' && (
-            <ParticipantsView
-              community={activeCommunity}
-              users={communityMembers}
-              currentUserId={currentUser.id}
-              isAdmin={currentUserIsAdmin}
-              assignments={activeCommunity.assignments}
-              communityName={activeCommunity.name}
-              weekId={activeCommunity.currentWeekId}
-              durationDays={activeCommunity.durationDays}
-              stage={evaluation.stage}
-              onToggleComplete={(num) => void handleToggleComplete(num)}
-              onLockedAttempt={handleLockedAttempt}
-              onToggleAdminRole={(uid) => void handleToggleAdminRole(uid)}
-              onAddJuzForUser={(userId) => setClaimModal({ open: true, readerId: userId })}
-              onOpenClaimModal={() => setClaimModal({ open: true, readerId: currentUser.id })}
-              onUpdateUser={(uid, patch) => void handleUpdateUser(uid, patch)}
-              onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
-            />
-          )}
+          <Suspense fallback={<div className="panel empty-state"><span>Chargement...</span></div>}>
+            {activeTab === 'participants' && (
+              <ParticipantsView
+                community={activeCommunity}
+                users={communityMembers}
+                currentUserId={currentUser.id}
+                isAdmin={currentUserIsAdmin}
+                assignments={activeCommunity.assignments}
+                communityName={activeCommunity.name}
+                weekId={activeCommunity.currentWeekId}
+                durationDays={activeCommunity.durationDays}
+                stage={evaluation.stage}
+                onToggleComplete={(num) => void handleToggleComplete(num)}
+                onLockedAttempt={handleLockedAttempt}
+                onToggleAdminRole={(uid) => void handleToggleAdminRole(uid)}
+                onAddJuzForUser={(userId) => setClaimModal({ open: true, readerId: userId })}
+                onOpenClaimModal={() => setClaimModal({ open: true, readerId: currentUser.id })}
+                onUpdateUser={(uid, patch) => void handleUpdateUser(uid, patch)}
+                onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
+                onGenerateResetCode={(u) => void handleGenerateResetCode(u)}
+                onRemoveMember={(u) => void handleRemoveMember(u)}
+              />
+            )}
 
-          {activeTab === 'reminders' && (
-            <RemindersView
-              evaluation={evaluation}
-              settings={activeCommunity.reminderSettings}
-              durationDays={activeCommunity.durationDays}
-              simulatedDayOffset={simulatedDayOffset}
-              reminderLogs={activeCommunity.reminderLogs}
-              weekId={activeCommunity.currentWeekId}
-              currentUserId={currentUser.id}
-              isAdmin={currentUserIsAdmin}
-              onSimulateDay={(dayIdx) =>
-                setSimulatedDayByComm((prev) => ({ ...prev, [activeCommunity.id]: dayIdx }))
-              }
-              onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
-              onSendInAppNotifications={(mode) => void handleSendInAppNotifications(mode)}
-              onToggleUserMute={(uid) => void handleToggleUserMute(uid)}
-              onConfirmReleaseDay={(num) => void handleConfirmFriday(num)}
-              onReleaseJuz={(num, mark) => void handleReleaseJuz(num, mark)}
-              onTakeFreedJuz={(num) => void handleQuickTakeJuz(num)}
-              onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
-              onCopyText={handleCopyText}
-              onTestBrowserNotification={() => void handleTestBrowserNotification()}
-              cronRuns={cronRuns}
-              autoRunBusy={autoRunBusy}
-              onTriggerAutoReminders={() => void handleTriggerAutoReminders()}
-              pushSupported={pushSupported}
-              pushSubscribed={pushSubscribed}
-              pushBusy={pushBusy}
-              onTogglePush={() => void handleTogglePushSubscription()}
-              canInstallPwa={Boolean(installPromptEvent)}
-              onInstallPwa={() => void handleInstallPwa()}
-            />
-          )}
+            {activeTab === 'reminders' && (
+              <RemindersView
+                evaluation={evaluation}
+                settings={activeCommunity.reminderSettings}
+                durationDays={activeCommunity.durationDays}
+                simulatedDayOffset={simulatedDayOffset}
+                reminderLogs={activeCommunity.reminderLogs}
+                weekId={activeCommunity.currentWeekId}
+                currentUserId={currentUser.id}
+                isAdmin={currentUserIsAdmin}
+                onSimulateDay={(dayIdx) =>
+                  setSimulatedDayByComm((prev) => ({ ...prev, [activeCommunity.id]: dayIdx }))
+                }
+                onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
+                onSendInAppNotifications={(mode) => void handleSendInAppNotifications(mode)}
+                onToggleUserMute={(uid) => void handleToggleUserMute(uid)}
+                onConfirmReleaseDay={(num) => void handleConfirmFriday(num)}
+                onReleaseJuz={(num, mark) => void handleReleaseJuz(num, mark)}
+                onTakeFreedJuz={(num) => void handleQuickTakeJuz(num)}
+                onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
+                onCopyText={handleCopyText}
+                onTestBrowserNotification={() => void handleTestBrowserNotification()}
+                cronRuns={cronRuns}
+                autoRunBusy={autoRunBusy}
+                onTriggerAutoReminders={() => void handleTriggerAutoReminders()}
+                pushSupported={pushSupported}
+                pushSubscribed={pushSubscribed}
+                pushBusy={pushBusy}
+                onTogglePush={() => void handleTogglePushSubscription()}
+                canInstallPwa={Boolean(installPromptEvent)}
+                onInstallPwa={() => void handleInstallPwa()}
+              />
+            )}
 
-          {activeTab === 'history' && <HistoryView history={activeCommunity.history} />}
+            {activeTab === 'history' && <HistoryView history={activeCommunity.history} />}
+          </Suspense>
         </div>
       </main>
 
@@ -1331,96 +1424,173 @@ export function App() {
         </div>
       </footer>
 
-      <ClaimJuzModal
-        key={`claim-${claimModal.open}-${claimModal.readerId ?? 'me'}`}
-        isOpen={claimModal.open}
-        onClose={() => setClaimModal({ open: false, readerId: null })}
-        assignments={activeCommunity.assignments}
-        users={communityMembers}
-        currentUserId={currentUser.id}
-        isAdmin={currentUserIsAdmin}
-        closingDateLabel={evaluation.closingDateLabel}
-        initialReaderId={claimModal.readerId}
-        onConfirmClaim={(payload) => void handleConfirmClaim(payload)}
-      />
+      <Suspense fallback={null}>
+        <ClaimJuzModal
+          key={`claim-${claimModal.open}-${claimModal.readerId ?? 'me'}`}
+          isOpen={claimModal.open}
+          onClose={() => setClaimModal({ open: false, readerId: null })}
+          assignments={activeCommunity.assignments}
+          users={communityMembers}
+          currentUserId={currentUser.id}
+          isAdmin={currentUserIsAdmin}
+          closingDateLabel={evaluation.closingDateLabel}
+          initialReaderId={claimModal.readerId}
+          onConfirmClaim={(payload) => void handleConfirmClaim(payload)}
+        />
 
-      <JuzDetailDrawer
-        key={`drawer-${selectedAssignment?.juzNumber ?? 'closed'}-${selectedAssignment?.completed ? '1' : '0'}`}
-        assignment={selectedAssignment}
-        users={communityMembers}
-        currentUserId={currentUser.id}
-        isAdmin={currentUserIsAdmin}
-        communityName={activeCommunity.name}
-        weekId={activeCommunity.currentWeekId}
-        durationDays={activeCommunity.durationDays}
-        stage={evaluation.stage}
-        onClose={() => setSelectedJuzNumber(null)}
-        onToggleComplete={(num) => void handleToggleComplete(num)}
-        onAdminUndoValidation={(num) => void handleAdminUndoValidation(num)}
-        onUpdateNote={(num, note) => void handleUpdateNote(num, note)}
-        onRelease={(num, mark) => void handleReleaseJuz(num, mark)}
-        onAssignUser={(num, uid) => void handleAssignUser(num, uid)}
-        onConfirmFriday={(num) => void handleConfirmFriday(num)}
-        onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
-      />
+        <JuzDetailDrawer
+          key={`drawer-${selectedAssignment?.juzNumber ?? 'closed'}-${selectedAssignment?.completed ? '1' : '0'}-${selectedAssignment?.halfDone ? 'h' : '0'}`}
+          assignment={selectedAssignment}
+          users={communityMembers}
+          currentUserId={currentUser.id}
+          isAdmin={currentUserIsAdmin}
+          communityName={activeCommunity.name}
+          weekId={activeCommunity.currentWeekId}
+          durationDays={activeCommunity.durationDays}
+          stage={evaluation.stage}
+          onClose={() => setSelectedJuzNumber(null)}
+          onToggleComplete={(num) => void handleToggleComplete(num)}
+          onToggleHalfDone={(num, next) => void handleToggleHalfDone(num, next)}
+          onAdminUndoValidation={(num) => void handleAdminUndoValidation(num)}
+          onUpdateNote={(num, note) => void handleUpdateNote(num, note)}
+          onRelease={(num, mark) => void handleReleaseJuz(num, mark)}
+          onAssignUser={(num, uid) => void handleAssignUser(num, uid)}
+          onConfirmFriday={(num) => void handleConfirmFriday(num)}
+          onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
+        />
 
-      <CloseRoundModal
-        isOpen={closeModalOpen}
-        onClose={() => setCloseModalOpen(false)}
-        roundNumber={activeCommunity.roundNumber}
-        weekId={activeCommunity.currentWeekId}
-        durationDays={activeCommunity.durationDays}
-        communityName={activeCommunity.name}
-        assignments={activeCommunity.assignments}
-        usersById={usersById}
-        onConfirmCloseRound={(strategy) => void handleConfirmCloseRound(strategy)}
-        onCopyText={handleCopyText}
-      />
+        <CloseRoundModal
+          isOpen={closeModalOpen}
+          onClose={() => setCloseModalOpen(false)}
+          roundNumber={activeCommunity.roundNumber}
+          weekId={activeCommunity.currentWeekId}
+          durationDays={activeCommunity.durationDays}
+          communityName={activeCommunity.name}
+          assignments={activeCommunity.assignments}
+          usersById={usersById}
+          onConfirmCloseRound={(strategy) => void handleConfirmCloseRound(strategy)}
+          onCopyText={handleCopyText}
+        />
 
-      <NotificationsDrawer
-        isOpen={notifDrawerOpen}
-        onClose={() => setNotifDrawerOpen(false)}
-        notifications={notifications}
-        onMarkRead={(id) => void handleMarkNotifRead(id)}
-        onMarkAllRead={() => void handleMarkAllNotifRead()}
-        onOpenJuzFromNotif={handleOpenJuzFromNotif}
-      />
+        <NotificationsDrawer
+          isOpen={notifDrawerOpen}
+          onClose={() => setNotifDrawerOpen(false)}
+          notifications={notifications}
+          onMarkRead={(id) => void handleMarkNotifRead(id)}
+          onMarkAllRead={() => void handleMarkAllNotifRead()}
+          onOpenJuzFromNotif={handleOpenJuzFromNotif}
+        />
 
-      <SettingsModal
-        key={`settings-${settingsOpen}-${activeCommunity.name}-${currentUser.name}-${currentUser.phone}-${currentUser.contactEmail}`}
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        communityName={activeCommunity.name}
-        communityCode={activeCommunity.code}
-        isAdmin={currentUserIsAdmin}
-        currentUserName={currentUser.name}
-        currentUserPhone={currentUser.phone}
-        currentUserEmail={currentUser.contactEmail}
-        onUpdateCommunityName={(name) => void handleUpdateSettings({ name })}
-        onUpdateMyProfile={(name, phone, contactEmail) =>
-          void handleUpdateUser(currentUser.id, { name, phone, contactEmail })
-        }
-        onCopyCode={() =>
-          handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
-        }
-        onExportJson={() => {
-          exportAppStateAsJson({
-            version: 2,
-            currentUserId: currentUser.id,
-            activeCommunityId: activeCommunity.id,
-            users,
-            communities,
-          });
-          showToast('Sauvegarde JSON téléchargée.');
-        }}
-        onLogout={() => void handleLogout()}
-        pushSupported={pushSupported}
-        pushSubscribed={pushSubscribed}
-        pushBusy={pushBusy}
-        onTogglePush={() => void handleTogglePushSubscription()}
-        canInstallPwa={Boolean(installPromptEvent)}
-        onInstallPwa={() => void handleInstallPwa()}
-      />
+        <SettingsModal
+          key={`settings-${settingsOpen}-${activeCommunity.name}-${currentUser.name}-${currentUser.phone}-${currentUser.contactEmail}`}
+          isOpen={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          communityName={activeCommunity.name}
+          communityCode={activeCommunity.code}
+          isAdmin={currentUserIsAdmin}
+          currentUserName={currentUser.name}
+          currentUserPhone={currentUser.phone}
+          currentUserEmail={currentUser.contactEmail}
+          onUpdateCommunityName={(name) => void handleUpdateSettings({ name })}
+          onUpdateMyProfile={(name, phone, contactEmail) =>
+            void handleUpdateUser(currentUser.id, { name, phone, contactEmail })
+          }
+          onCopyCode={() =>
+            handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
+          }
+          onRotateCode={() => void handleRotateInviteCode()}
+          onExportJson={() => {
+            exportAppStateAsJson({
+              version: 2,
+              currentUserId: currentUser.id,
+              activeCommunityId: activeCommunity.id,
+              users,
+              communities,
+            });
+            showToast('Sauvegarde JSON téléchargée.');
+          }}
+          onLogout={() => void handleLogout()}
+          pushSupported={pushSupported}
+          pushSubscribed={pushSubscribed}
+          pushBusy={pushBusy}
+          onTogglePush={() => void handleTogglePushSubscription()}
+          canInstallPwa={Boolean(installPromptEvent)}
+          onInstallPwa={() => void handleInstallPwa()}
+        />
+      </Suspense>
+
+      {resetCodeModal && (
+        <div
+          className="backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-code-title"
+          onClick={() => setResetCodeModal(null)}
+        >
+          <div className="modal-panel" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2 id="reset-code-title" className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <KeyRound size={18} color="var(--emerald)" />
+                  <span>Code de réinitialisation</span>
+                </h2>
+                <p className="modal-sub">Pour {resetCodeModal.targetName} · valable 15 min</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setResetCodeModal(null)}
+                aria-label="Fermer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div
+              className="tabular"
+              style={{
+                textAlign: 'center',
+                fontSize: '2rem',
+                fontWeight: 800,
+                letterSpacing: '0.22em',
+                padding: '18px 12px',
+                borderRadius: 14,
+                background: 'var(--emerald-soft)',
+                color: 'var(--emerald)',
+                marginBottom: 14,
+              }}
+            >
+              {resetCodeModal.code}
+            </div>
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 16 }}>
+              Envoie ce code à {resetCodeModal.targetName} sur WhatsApp. Il lui suffit de cliquer sur « Mot de passe oublié ? (code Admin) » sur l’écran de connexion.
+            </p>
+            <div className="closing-share-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => handleCopyText(resetCodeModal.code, 'Code copié.')}
+              >
+                <Copy size={14} />
+                <span>Copier le code</span>
+              </button>
+              {resetCodeModal.targetPhone && (
+                <a
+                  href={buildWhatsAppUrl(
+                    resetCodeModal.targetPhone,
+                    `Salam ${resetCodeModal.targetName}, voici ton code temporaire Al-Kamil pour changer ton mot de passe (valable 15 min) : ${resetCodeModal.code}\nSur l'écran de connexion : https://al-kamil-mocha.vercel.app`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-whatsapp btn-sm"
+                >
+                  <MessageCircle size={14} />
+                  <span>Envoyer sur WhatsApp</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {toasts.length > 0 && (
         <div className="toast-container" aria-live="polite">

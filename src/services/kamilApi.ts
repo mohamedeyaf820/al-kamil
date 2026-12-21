@@ -44,6 +44,9 @@ interface DbCommunity {
   reminder_hour: number;
   email_reminders_enabled: boolean | null;
   push_reminders_enabled: boolean | null;
+  auto_release_enabled: boolean | null;
+  auto_release_hour: number | null;
+  max_juz_per_user: number | null;
   created_at: string;
 }
 
@@ -63,6 +66,7 @@ interface DbJuz {
   completed_by_user_id: string | null;
   note: string;
   friday_confirmed: boolean | null;
+  half_done: boolean | null;
   released_for_help: boolean;
   released_by_name: string | null;
 }
@@ -165,6 +169,7 @@ export async function fetchWorkspaceData(): Promise<{
       completedByUserId: j.completed_by_user_id,
       note: j.note,
       fridayConfirmed: j.friday_confirmed,
+      halfDone: j.half_done ?? false,
       releasedForHelp: j.released_for_help,
       releasedByName: j.released_by_name,
     });
@@ -260,6 +265,9 @@ export async function fetchWorkspaceData(): Promise<{
         emailRemindersEnabled: c.email_reminders_enabled ?? false,
         pushRemindersEnabled: c.push_reminders_enabled ?? true,
         browserNotifications: false,
+        autoReleaseEnabled: c.auto_release_enabled ?? false,
+        autoReleaseHour: c.auto_release_hour ?? 20,
+        maxJuzPerUser: c.max_juz_per_user ?? null,
       },
       reminderLogs: logsByComm.get(c.id) ?? [],
       history: archByComm.get(c.id) ?? [],
@@ -316,8 +324,22 @@ export async function apiToggleComplete(
     .from('kamil_juz_assignments')
     .update({
       completed: nextCompleted,
+      half_done: nextCompleted ? false : undefined,
       friday_confirmed: nextCompleted ? true : undefined,
     })
+    .eq('community_id', communityId)
+    .eq('juz_number', juzNumber);
+  if (error) throw error;
+}
+
+export async function apiToggleHalfDone(
+  communityId: string,
+  juzNumber: number,
+  nextHalfDone: boolean
+): Promise<void> {
+  const { error } = await supabase
+    .from('kamil_juz_assignments')
+    .update({ half_done: nextHalfDone })
     .eq('community_id', communityId)
     .eq('juz_number', juzNumber);
   if (error) throw error;
@@ -459,6 +481,15 @@ export async function apiUpdateCommunitySettings(
   if (patch.pushRemindersEnabled !== undefined) {
     dbPatch.push_reminders_enabled = patch.pushRemindersEnabled;
   }
+  if (patch.autoReleaseEnabled !== undefined) {
+    dbPatch.auto_release_enabled = patch.autoReleaseEnabled;
+  }
+  if (patch.autoReleaseHour !== undefined) {
+    dbPatch.auto_release_hour = patch.autoReleaseHour;
+  }
+  if (patch.maxJuzPerUser !== undefined) {
+    dbPatch.max_juz_per_user = patch.maxJuzPerUser;
+  }
 
   const { error } = await supabase
     .from('kamil_communities')
@@ -599,4 +630,43 @@ export async function apiTriggerAutoReminders(
   });
   if (error) throw error;
   return data as AutoReminderResult;
+}
+
+export async function apiRotateInviteCode(communityId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('rotate_kamil_invite_code', {
+    p_community_id: communityId,
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+export async function apiRemoveMember(
+  communityId: string,
+  targetUserId: string
+): Promise<number> {
+  const { data, error } = await supabase.rpc('remove_kamil_member', {
+    p_community_id: communityId,
+    p_target_user_id: targetUserId,
+  });
+  if (error) throw error;
+  return (data as number) ?? 0;
+}
+
+export interface ResetCodeResult {
+  code: string;
+  expiresAt: string;
+  targetName: string;
+  targetPhone: string;
+}
+
+export async function apiGenerateResetCode(
+  communityId: string,
+  targetUserId: string
+): Promise<ResetCodeResult> {
+  const { data, error } = await supabase.rpc('kamil_admin_generate_reset_code', {
+    p_community_id: communityId,
+    p_target_user_id: targetUserId,
+  });
+  if (error) throw error;
+  return data as ResetCodeResult;
 }

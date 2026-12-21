@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { translateAuthError } from '../utils/authErrors';
 import {
@@ -15,24 +15,29 @@ interface AuthScreenProps {
 }
 
 export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'reset'>('login');
   const [name, setName] = useState('');
   const [dialCode, setDialCode] = useState(DEFAULT_DIAL_CODE);
   const [phoneInput, setPhoneInput] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [website, setWebsite] = useState(''); // anti-bot honeypot
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
 
-  const switchMode = (next: 'login' | 'signup') => {
+  const switchMode = (next: 'login' | 'signup' | 'reset') => {
     setMode(next);
     setError('');
+    setInfoMessage('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfoMessage('');
 
     const cleanEmail = email.trim().toLowerCase();
 
@@ -44,6 +49,39 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
     const e164 = normalizePhone(dialCode, phoneInput);
     if (!isValidE164(e164)) {
       setError('Entrez un numéro WhatsApp valide (ex : 77 123 45 67).');
+      return;
+    }
+
+    if (mode === 'reset') {
+      const cleanCode = resetCode.replace(/\D/g, '');
+      if (cleanCode.length !== 6) {
+        setError('Entre le code à 6 chiffres fourni par l’admin de ton Khatm.');
+        return;
+      }
+      setLoading(true);
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('phone-reset', {
+        body: { phone: e164, code: cleanCode, newPassword: password },
+      });
+      setLoading(false);
+      if (fnErr || (fnData && typeof fnData === 'object' && 'error' in fnData && fnData.error)) {
+        let msg =
+          (fnData && typeof fnData === 'object' && 'error' in fnData && typeof fnData.error === 'string'
+            ? fnData.error
+            : fnErr?.message) || 'Code invalide ou expiré.';
+        if (fnErr && 'context' in fnErr) {
+          try {
+            const errBody = await (fnErr as { context?: Response }).context?.json();
+            if (errBody?.error && typeof errBody.error === 'string') msg = errBody.error;
+          } catch {
+            // keep fallback
+          }
+        }
+        setError(translateAuthError(msg));
+        return;
+      }
+      setInfoMessage('Mot de passe mis à jour ! Tu peux maintenant te connecter.');
+      setResetCode('');
+      setMode('login');
       return;
     }
 
@@ -65,6 +103,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
           phone: e164,
           password,
           contactEmail: cleanEmail,
+          website,
         },
       });
       if (fnErr || (fnData && typeof fnData === 'object' && 'error' in fnData && fnData.error)) {
@@ -148,52 +187,71 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
         <p className="auth-desc">
           {mode === 'signup'
             ? 'Crée ton compte avec ton numéro WhatsApp pour rejoindre un Khatm et recevoir les rappels.'
+            : mode === 'reset'
+            ? 'Entre ton numéro WhatsApp, le code à 6 chiffres fourni par ton Admin (valable 15 min) et ton nouveau mot de passe.'
             : 'Connecte-toi avec ton numéro WhatsApp pour suivre tes juz et valider ta lecture.'}
         </p>
 
-        <div className="segmented" role="tablist" style={{ width: '100%', marginBottom: 18 }}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'login'}
-            className={`seg-btn ${mode === 'login' ? 'is-active' : ''}`}
-            style={{ flex: 1, justifyContent: 'center' }}
-            onClick={() => switchMode('login')}
-          >
-            Connexion
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signup'}
-            className={`seg-btn ${mode === 'signup' ? 'is-active' : ''}`}
-            style={{ flex: 1, justifyContent: 'center' }}
-            onClick={() => switchMode('signup')}
-          >
-            Créer un compte
-          </button>
-        </div>
+        {mode !== 'reset' && (
+          <div className="segmented" role="tablist" style={{ width: '100%', marginBottom: 18 }}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              className={`seg-btn ${mode === 'login' ? 'is-active' : ''}`}
+              style={{ flex: 1, justifyContent: 'center' }}
+              onClick={() => switchMode('login')}
+            >
+              Connexion
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signup'}
+              className={`seg-btn ${mode === 'signup' ? 'is-active' : ''}`}
+              style={{ flex: 1, justifyContent: 'center' }}
+              onClick={() => switchMode('signup')}
+            >
+              Créer un compte
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="auth-form">
           {mode === 'signup' && (
-            <div className="form-field">
-              <label htmlFor="auth-name" className="form-label">
-                Prénom / Nom
-              </label>
-              <input
-                id="auth-name"
-                type="text"
-                className="input input-lg"
-                placeholder="Ex : Ahmed"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError('');
-                }}
-                autoComplete="name"
-                required
-              />
-            </div>
+            <>
+              <div className="form-field">
+                <label htmlFor="auth-name" className="form-label">
+                  Prénom / Nom
+                </label>
+                <input
+                  id="auth-name"
+                  type="text"
+                  className="input input-lg"
+                  placeholder="Ex : Ahmed"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setError('');
+                  }}
+                  autoComplete="name"
+                  required
+                />
+              </div>
+
+              {/* Honeypot anti-bot field (hidden from real users) */}
+              <div style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, overflow: 'hidden' }} aria-hidden="true">
+                <label htmlFor="auth-website">Site web</label>
+                <input
+                  id="auth-website"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                />
+              </div>
+            </>
           )}
 
           <div className="form-field">
@@ -235,22 +293,44 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             )}
           </div>
 
+          {mode === 'reset' && (
+            <div className="form-field">
+              <label htmlFor="auth-reset-code" className="form-label">
+                Code Admin (6 chiffres)
+              </label>
+              <input
+                id="auth-reset-code"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                className="input input-lg tabular"
+                placeholder="Ex : 482910"
+                value={resetCode}
+                onChange={(e) => {
+                  setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  setError('');
+                }}
+                required
+              />
+            </div>
+          )}
+
           <div className="form-field">
             <label htmlFor="auth-password" className="form-label">
-              Mot de passe
+              {mode === 'reset' ? 'Nouveau mot de passe' : 'Mot de passe'}
             </label>
             <div className="password-field">
               <input
                 id="auth-password"
                 type={showPassword ? 'text' : 'password'}
                 className="input input-lg"
-                placeholder={mode === 'signup' ? 'Au moins 6 caractères' : '••••••••'}
+                placeholder={mode === 'login' ? '••••••••' : 'Au moins 6 caractères'}
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
                   setError('');
                 }}
-                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 required
               />
               <button
@@ -284,6 +364,13 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             </div>
           )}
 
+          {infoMessage && (
+            <div className="auth-info-box" role="status">
+              <KeyRound size={16} style={{ flexShrink: 0 }} />
+              <span>{infoMessage}</span>
+            </div>
+          )}
+
           {error && (
             <p className="form-error" role="alert">
               {error}
@@ -296,17 +383,47 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             style={{ width: '100%', marginTop: 8 }}
             disabled={loading}
           >
-            <span>
-              {loading
-                ? mode === 'signup'
-                  ? 'Création...'
-                  : 'Connexion...'
-                : mode === 'signup'
-                ? 'Créer mon compte'
-                : 'Se connecter'}
-            </span>
-            <ArrowRight size={17} />
+            {mode === 'reset' ? (
+              <>
+                <KeyRound size={17} />
+                <span>{loading ? 'Mise à jour...' : 'Changer mon mot de passe'}</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  {loading
+                    ? mode === 'signup'
+                      ? 'Création...'
+                      : 'Connexion...'
+                    : mode === 'signup'
+                    ? 'Créer mon compte'
+                    : 'Se connecter'}
+                </span>
+                <ArrowRight size={17} />
+              </>
+            )}
           </button>
+
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 10 }}>
+            {mode === 'login' && (
+              <button
+                type="button"
+                className="text-link-btn"
+                onClick={() => switchMode('reset')}
+              >
+                Mot de passe oublié ? (code Admin)
+              </button>
+            )}
+            {mode === 'reset' && (
+              <button
+                type="button"
+                className="text-link-btn"
+                onClick={() => switchMode('login')}
+              >
+                Retour à la connexion
+              </button>
+            )}
+          </div>
         </form>
 
         <p className="auth-security-note">

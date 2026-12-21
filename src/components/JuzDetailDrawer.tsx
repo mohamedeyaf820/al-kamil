@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, Check, Lock, MessageCircle, ShieldAlert, Trash2, X } from 'lucide-react';
+import { Bell, BookOpen, Check, Lock, MessageCircle, ShieldAlert, Trash2, X } from 'lucide-react';
 import { getJuzMeta } from '../data/juzCatalog';
 import type { JuzAssignment, ReminderStage, UserProfile } from '../types/kamil';
 import { formatTimeStamp } from '../utils/cycle';
@@ -24,6 +24,7 @@ interface JuzDetailDrawerProps {
   stage: ReminderStage;
   onClose: () => void;
   onToggleComplete: (juzNumber: number) => void;
+  onToggleHalfDone: (juzNumber: number, nextHalfDone: boolean) => void;
   onAdminUndoValidation: (juzNumber: number) => void;
   onUpdateNote: (juzNumber: number, note: string) => void;
   onRelease: (juzNumber: number, markForHelp: boolean) => void;
@@ -43,6 +44,7 @@ export function JuzDetailDrawer({
   stage,
   onClose,
   onToggleComplete,
+  onToggleHalfDone,
   onAdminUndoValidation,
   onUpdateNote,
   onRelease,
@@ -128,6 +130,16 @@ export function JuzDetailDrawer({
           <div className="tabular">
             <strong>Pages (Mushaf de Médine) :</strong> {meta.pages}
           </div>
+          <a
+            href={`https://mushafplus.com/`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-secondary btn-sm"
+            style={{ marginTop: 8, alignSelf: 'flex-start' }}
+          >
+            <BookOpen size={14} />
+            <span>Lire le Juz {assignment.juzNumber} sur MushafPlus</span>
+          </a>
         </div>
 
         {currentReader ? (
@@ -169,6 +181,22 @@ export function JuzDetailDrawer({
                   </span>
                 </div>
               </div>
+            )}
+
+            {(canValidate || canUncheckDirect) && !assignment.completed && (
+              <button
+                type="button"
+                className={`btn-sm ${assignment.halfDone ? 'btn-gold' : 'btn-secondary'}`}
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() => onToggleHalfDone(assignment.juzNumber, !assignment.halfDone)}
+              >
+                <BookOpen size={14} />
+                <span>
+                  {assignment.halfDone
+                    ? '1er Hizb lu (1/2) · En cours'
+                    : 'Marquer le 1er Hizb lu (1/2)'}
+                </span>
+              </button>
             )}
 
             {canAdminUnlock && (

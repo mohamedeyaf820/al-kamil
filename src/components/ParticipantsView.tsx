@@ -4,11 +4,13 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  KeyRound,
   Lock,
   MessageCircle,
   Pencil,
   Plus,
   ShieldCheck,
+  UserMinus,
 } from 'lucide-react';
 import { getJuzMeta } from '../data/juzCatalog';
 import type { Community, JuzAssignment, ReminderStage, UserProfile } from '../types/kamil';
@@ -36,6 +38,8 @@ interface ParticipantsViewProps {
   onOpenClaimModal: () => void;
   onUpdateUser: (userId: string, patch: { phone?: string; remindersMuted?: boolean }) => void;
   onLogReminder: (user: UserProfile, pendingJuz: number[], channel: 'whatsapp') => void;
+  onGenerateResetCode: (user: UserProfile) => void;
+  onRemoveMember: (user: UserProfile) => void;
 }
 
 function getInitials(name: string): string {
@@ -61,6 +65,8 @@ export function ParticipantsView({
   onOpenClaimModal,
   onUpdateUser,
   onLogReminder,
+  onGenerateResetCode,
+  onRemoveMember,
 }: ParticipantsViewProps) {
   const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
   const [phoneDraft, setPhoneDraft] = useState('');
@@ -235,8 +241,24 @@ export function ParticipantsView({
                             </div>
                           </div>
                         </div>
-                        <span className={`juz-status-text ${a.completed ? 'is-done' : a.fridayConfirmed ? 'is-confirmed' : ''}`}>
-                          {a.completed ? 'Validé' : a.fridayConfirmed ? 'Confirmé' : 'À lire'}
+                        <span
+                          className={`juz-status-text ${
+                            a.completed
+                              ? 'is-done'
+                              : a.halfDone
+                              ? 'is-confirmed'
+                              : a.fridayConfirmed
+                              ? 'is-confirmed'
+                              : ''
+                          }`}
+                        >
+                          {a.completed
+                            ? 'Validé'
+                            : a.halfDone
+                            ? '1er Hizb (1/2)'
+                            : a.fridayConfirmed
+                            ? 'Confirmé'
+                            : 'À lire'}
                         </span>
                       </div>
                     );
@@ -298,6 +320,30 @@ export function ParticipantsView({
                       >
                         <ShieldCheck size={13} />
                         <span>{memberIsAdmin ? 'Retirer admin' : 'Nommer admin'}</span>
+                      </button>
+                    )}
+
+                    {isAdmin && user.id !== currentUserId && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        title="Générer un code de réinitialisation (15 min)"
+                        onClick={() => onGenerateResetCode(user)}
+                      >
+                        <KeyRound size={13} />
+                        <span>Reset MDP</span>
+                      </button>
+                    )}
+
+                    {isAdmin && !isCreator && user.id !== currentUserId && (
+                      <button
+                        type="button"
+                        className="btn-danger-ghost btn-sm"
+                        title="Retirer ce membre du Khatm"
+                        onClick={() => onRemoveMember(user)}
+                      >
+                        <UserMinus size={13} />
+                        <span>Retirer</span>
                       </button>
                     )}
 
