@@ -355,6 +355,8 @@ export function JuzBoard({
                         className={`juz-status-text ${
                           assignment.completed
                             ? 'is-done'
+                            : assignment.halfDone
+                            ? 'is-confirmed'
                             : assignment.fridayConfirmed
                             ? 'is-confirmed'
                             : isReminderDue
@@ -367,6 +369,8 @@ export function JuzBoard({
                             {!isMine && <Lock size={11} />}
                             <span>Validé</span>
                           </span>
+                        ) : assignment.halfDone ? (
+                          '1/2 lu'
                         ) : assignment.fridayConfirmed ? (
                           'Confirmé'
                         ) : isReminderDue ? (

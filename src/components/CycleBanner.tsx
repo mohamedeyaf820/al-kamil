@@ -173,7 +173,7 @@ export function CycleBanner({
 
           let roleLabel = '';
           if (slot.isToday) roleLabel = isSimulated ? 'Aperçu' : 'Auj.';
-          else if (slot.isReleaseSuggestionDay) roleLabel = 'Libérer ?';
+          else if (slot.isReleaseSuggestionDay) roleLabel = 'Libre ?';
           else if (slot.isRemindAllDay) roleLabel = 'Tous';
           else if (slot.isReminderDay) roleLabel = 'Rappel';
           else if (slot.isClosingDay) roleLabel = 'Clôture';
