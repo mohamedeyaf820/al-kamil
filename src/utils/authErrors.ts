@@ -1,7 +1,7 @@
 export function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('invalid login credentials')) {
-    return 'Numéro / email ou mot de passe incorrect.';
+    return 'Numéro WhatsApp ou mot de passe incorrect.';
   }
   if (lower.includes('email not confirmed')) {
     return 'La confirmation d’email est encore active dans Supabase. Désactive « Confirm email » dans Authentication → Providers → Email ou valide le lien reçu.';
