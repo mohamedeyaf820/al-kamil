@@ -46,21 +46,18 @@ export function buildPersonalReminderMessage(
   const endDate = getCycleEndDate(startDateId, durationDays);
   const endLabel = `${DAY_NAMES_FULL[endDate.getDay()].toLowerCase()} ${formatShortDate(endDate)}`;
   const juzText = formatJuzList(pendingJuz);
-  const juzLines = pendingJuz
-    .map((n) => `• Juz ${n} : https://mushafplus.com/lire/?juz=${n}`)
-    .join('\n');
+  const juzLines = pendingJuz.map((n) => `• Juz ${n}`).join('\n');
 
   if (stage === 'release_suggestion') {
     return [
       `Salam ${userName},`,
       ``,
-      `Petit point pour *${communityName}* — la clôture approche (*${endLabel}*).`,
+      `Petit point pour *${communityName}* — clôture *${endLabel}*.`,
       ``,
       `Est-ce que tu pourras terminer ${juzText} d'ici là ?`,
-      pendingJuz.length > 0 ? `\n${juzLines}` : '',
+      pendingJuz.length > 0 ? juzLines : '',
       ``,
-      `Si tu ne peux pas, tu peux libérer ton juz sur Al-Kamil pour le proposer à d'autres lecteurs :`,
-      `https://al-kamil-mocha.vercel.app`,
+      `Si tu ne peux pas, libère ton juz dans l'application pour le proposer aux autres.`,
     ]
       .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))
       .join('\n');
@@ -70,14 +67,12 @@ export function buildPersonalReminderMessage(
     return [
       `Salam ${userName},`,
       ``,
-      `Rappel collectif pour *${communityName}*.`,
-      `Clôture prévue : *${endLabel}*.`,
+      `Rappel collectif pour *${communityName}* (clôture *${endLabel}*).`,
       ``,
-      `Il te reste ${juzText} à valider :`,
+      `Il te reste :`,
       juzLines,
       ``,
-      `Qu'Allah facilite ta lecture.`,
-      `Coche dès que c'est terminé : https://al-kamil-mocha.vercel.app`,
+      `Coche dès que c'est terminé afin de ne plus recevoir de rappel.`,
     ].join('\n');
   }
 
@@ -89,8 +84,7 @@ export function buildPersonalReminderMessage(
     `Il te reste ${juzText} à lire avant la clôture (*${endLabel}*) :`,
     juzLines,
     ``,
-    `Coche dès que c'est terminé afin de ne plus recevoir de rappel :`,
-    `https://al-kamil-mocha.vercel.app`,
+    `Coche dès que c'est terminé afin de ne plus recevoir de rappel.`,
   ].join('\n');
 }
 
