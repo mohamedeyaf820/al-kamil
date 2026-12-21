@@ -131,7 +131,7 @@ export function JuzDetailDrawer({
             <strong>Pages (Mushaf de Médine) :</strong> {meta.pages}
           </div>
           <a
-            href={`https://mushafplus.com/`}
+            href={`https://mushafplus.com/lire/?juz=${assignment.juzNumber}`}
             target="_blank"
             rel="noopener noreferrer"
             className="btn-secondary btn-sm"
