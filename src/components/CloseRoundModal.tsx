@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Award, Copy, RefreshCw, RotateCw, Trash2, X } from 'lucide-react';
-import type { JuzAssignment, NextRoundStrategy } from '../types/kamil';
+import { Award, Copy, MessageCircle, RefreshCw, RotateCw, Trash2, X } from 'lucide-react';
+import type { JuzAssignment, NextRoundStrategy, UserProfile } from '../types/kamil';
+import { buildClosingSummary } from '../utils/closingSummary';
 import { formatCycleRange, formatDurationLabel } from '../utils/cycle';
 
 interface CloseRoundModalProps {
@@ -11,6 +12,7 @@ interface CloseRoundModalProps {
   durationDays: number;
   communityName: string;
   assignments: JuzAssignment[];
+  usersById: Map<string, UserProfile>;
   onConfirmCloseRound: (strategy: NextRoundStrategy) => void;
   onCopyText: (text: string, feedback: string) => void;
 }
@@ -23,6 +25,7 @@ export function CloseRoundModal({
   durationDays,
   communityName,
   assignments,
+  usersById,
   onConfirmCloseRound,
   onCopyText,
 }: CloseRoundModalProps) {
@@ -39,17 +42,23 @@ export function CloseRoundModal({
 
   if (!isOpen) return null;
 
-  const completedCount = assignments.filter((a) => a.completed).length;
-  const pendingNumbers = assignments.filter((a) => !a.completed).map((a) => a.juzNumber);
-  const isComplete = completedCount === 30;
-  const activeCount = new Set(assignments.map((a) => a.userId).filter(Boolean)).size;
-
-  const summaryMessage = isComplete
-    ? `Alhamdulillah ! Le tour #${roundNumber} de ${communityName} (${formatCycleRange(weekId, durationDays)}) est clôturé avec 30/30 juz validés par ${activeCount} lecteurs. Nouveau cycle de ${formatDurationLabel(durationDays)} ouvert !`
-    : `Bilan du tour #${roundNumber} de ${communityName} (${formatCycleRange(weekId, durationDays)}) : ${completedCount}/30 juz validés. Juz restants : ${pendingNumbers.join(', ')}.`;
+  const summary = buildClosingSummary(
+    communityName,
+    roundNumber,
+    weekId,
+    durationDays,
+    assignments,
+    usersById
+  );
 
   return (
-    <div className="backdrop" role="dialog" aria-modal="true" aria-labelledby="close-modal-title" onClick={onClose}>
+    <div
+      className="backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="close-modal-title"
+      onClick={onClose}
+    >
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -66,31 +75,50 @@ export function CloseRoundModal({
         </div>
 
         <div
-          style={{
-            padding: '16px 18px',
-            borderRadius: 14,
-            background: isComplete ? 'var(--gold-soft)' : 'var(--bg)',
-            border: `1px solid ${isComplete ? 'var(--gold-border)' : 'var(--border)'}`,
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: 14,
-            marginBottom: 18,
-          }}
+          className={`closing-summary-box ${summary.isComplete ? 'is-complete' : ''}`}
         >
-          <Award size={28} color={isComplete ? 'var(--gold)' : 'var(--emerald)'} style={{ flexShrink: 0 }} />
-          <div>
-            <strong style={{ display: 'block', fontSize: 'var(--text-heading)' }}>
-              {isComplete ? 'Khatm complet : 30 / 30 juz validés' : `${completedCount} / 30 juz validés`}
-            </strong>
-            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
-              {isComplete
-                ? `${activeCount} lecteurs ont accompli le Khatm.`
-                : `Il reste ${pendingNumbers.length} juz non validé${pendingNumbers.length > 1 ? 's' : ''}.`}
-            </span>
+          <div className="closing-summary-head">
+            <Award
+              size={28}
+              color={summary.isComplete ? 'var(--gold)' : 'var(--emerald)'}
+              style={{ flexShrink: 0 }}
+            />
+            <div>
+              <strong style={{ display: 'block', fontSize: 'var(--text-heading)' }}>
+                {summary.isComplete
+                  ? 'Khatm complet : 30 / 30 juz validés'
+                  : `${summary.completedCount} / 30 juz validés`}
+              </strong>
+              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                {summary.isComplete
+                  ? `${summary.activeCount} lecteur${summary.activeCount > 1 ? 's ont' : ' a'} accompli le Khatm.`
+                  : `Il reste ${summary.pendingNumbers.length} juz non validé${summary.pendingNumbers.length > 1 ? 's' : ''}.`}
+              </span>
+            </div>
+          </div>
+
+          {summary.thankedReaders.length > 0 && (
+            <div className="closing-thanks-list">
+              <span className="closing-thanks-label">Lecteurs à remercier :</span>
+              <div className="closing-thanks-chips">
+                {summary.thankedReaders.slice(0, 12).map((r) => (
+                  <span key={r.name} className="closing-reader-chip">
+                    {r.name} · <strong className="tabular">{r.count}</strong>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="closing-dua-box">
+            <p className="closing-dua-ar" lang="ar" dir="rtl">
+              {summary.duaArabic}
+            </p>
+            <p className="closing-dua-fr">{summary.duaFrench}</p>
           </div>
         </div>
 
-        <div className="stack" style={{ gap: 8, marginBottom: 18 }}>
+        <div className="stack" style={{ gap: 8, marginBottom: 16 }}>
           <button
             type="button"
             className={`strategy-option ${strategy === 'rotate' ? 'is-selected' : ''}`}
@@ -134,14 +162,25 @@ export function CloseRoundModal({
           </button>
         </div>
 
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          onClick={() => onCopyText(summaryMessage, 'Bilan copié pour WhatsApp.')}
-        >
-          <Copy size={14} />
-          <span>Copier le bilan WhatsApp</span>
-        </button>
+        <div className="closing-share-actions">
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => onCopyText(summary.whatsappText, 'Bilan copié pour WhatsApp.')}
+          >
+            <Copy size={14} />
+            <span>Copier le bilan</span>
+          </button>
+          <a
+            href={summary.whatsappShareUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-whatsapp btn-sm"
+          >
+            <MessageCircle size={14} />
+            <span>Partager sur WhatsApp</span>
+          </a>
+        </div>
 
         <div className="modal-footer">
           <button type="button" className="btn-secondary" onClick={onClose}>

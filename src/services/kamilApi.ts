@@ -4,12 +4,14 @@ import type {
   ArchivedRound,
   Community,
   CommunityRulesPayload,
+  CronRunEntry,
   JuzAssignment,
   NextRoundStrategy,
   ReminderLogEntry,
   ReminderSettings,
   UserProfile,
 } from '../types/kamil';
+import type { PushSubscriptionPayload } from '../utils/push';
 
 interface DbProfile {
   id: string;
@@ -526,4 +528,75 @@ export async function apiCloseRound(
   });
   if (error) throw error;
   return data as number;
+}
+
+export async function apiGetVapidPublicKey(): Promise<string> {
+  const { data, error } = await supabase.rpc('kamil_get_vapid_public_key');
+  if (error) throw error;
+  return typeof data === 'string' ? data : '';
+}
+
+export async function apiSavePushSubscription(
+  userId: string,
+  sub: PushSubscriptionPayload
+): Promise<void> {
+  const { error } = await supabase.from('kamil_push_subscriptions').upsert(
+    {
+      user_id: userId,
+      endpoint: sub.endpoint,
+      p256dh: sub.p256dh,
+      auth: sub.auth,
+      user_agent: sub.userAgent,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'endpoint' }
+  );
+  if (error) throw error;
+}
+
+export async function apiDeletePushSubscription(endpoint: string): Promise<void> {
+  const { error } = await supabase
+    .from('kamil_push_subscriptions')
+    .delete()
+    .eq('endpoint', endpoint);
+  if (error) throw error;
+}
+
+export async function apiFetchCronRuns(communityId: string): Promise<CronRunEntry[]> {
+  const { data, error } = await supabase
+    .from('kamil_cron_runs')
+    .select('id, community_id, week_id, run_date, mode, in_app_sent, push_sent, whatsapp_sent, created_at')
+    .eq('community_id', communityId)
+    .order('created_at', { ascending: false })
+    .limit(6);
+  if (error) throw error;
+  return (data ?? []).map((r) => ({
+    id: r.id,
+    communityId: r.community_id,
+    weekId: r.week_id,
+    runDate: r.run_date,
+    mode: r.mode,
+    inAppSent: r.in_app_sent,
+    pushSent: r.push_sent,
+    whatsappSent: r.whatsapp_sent,
+    createdAt: r.created_at,
+  }));
+}
+
+export interface AutoReminderResult {
+  ok: boolean;
+  whatsappConfigured: boolean;
+  pushReady: boolean;
+  results: { communityId: string; mode: string; inApp: number; pushed: number; wa: number }[];
+}
+
+export async function apiTriggerAutoReminders(
+  communityId: string,
+  force = true
+): Promise<AutoReminderResult> {
+  const { data, error } = await supabase.functions.invoke('auto-reminders', {
+    body: { communityId, force },
+  });
+  if (error) throw error;
+  return data as AutoReminderResult;
 }

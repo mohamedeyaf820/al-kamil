@@ -3496,6 +3496,169 @@ a {
   }
 }
 
+/* Automation, Push/PWA & Closing Summary */
+.automation-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-pill.is-live {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  border: 1px solid rgba(15, 76, 58, 0.22);
+}
+
+.automation-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.cron-runs-mini {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cron-run-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.cron-run-chip strong {
+  color: var(--emerald);
+}
+
+.automation-divider {
+  height: 1px;
+  background: var(--surface-subtle);
+  margin: 12px 0;
+}
+
+.action-card.is-closing {
+  background: linear-gradient(135deg, #fdfaf2 0%, #f5f9f7 100%);
+  border: 1px solid var(--gold-border);
+}
+
+.closing-summary-box {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.closing-summary-box.is-complete {
+  background: var(--gold-soft);
+  border-color: var(--gold-border);
+}
+
+.closing-summary-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.closing-thanks-list {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(15, 76, 58, 0.08);
+}
+
+.closing-thanks-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.closing-thanks-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.closing-reader-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--text-primary);
+}
+
+.closing-dua-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(197, 155, 75, 0.25);
+  text-align: center;
+}
+
+.closing-dua-ar {
+  font-family: var(--font-arabic);
+  font-size: 1.25rem;
+  line-height: 1.9;
+  color: var(--emerald);
+  margin: 0 0 4px;
+}
+
+.closing-dua-fr {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.closing-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .automation-meta-row .btn-primary {
+    width: 100%;
+  }
+  .closing-share-actions .btn-secondary,
+  .closing-share-actions .btn-whatsapp {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

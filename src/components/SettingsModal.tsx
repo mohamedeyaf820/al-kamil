@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, Download, LogOut, ShieldCheck, UserRound, X } from 'lucide-react';
+import { BellRing, Copy, Download, LogOut, ShieldCheck, Smartphone, UserRound, X } from 'lucide-react';
 import { COUNTRY_CODES, isValidE164, normalizePhone, splitDialCode } from '../utils/phone';
 
 interface SettingsModalProps {
@@ -16,6 +16,12 @@ interface SettingsModalProps {
   onCopyCode: () => void;
   onExportJson: () => void;
   onLogout: () => void;
+  pushSupported: boolean;
+  pushSubscribed: boolean;
+  pushBusy: boolean;
+  onTogglePush: () => void;
+  canInstallPwa: boolean;
+  onInstallPwa: () => void;
 }
 
 export function SettingsModal({
@@ -32,6 +38,12 @@ export function SettingsModal({
   onCopyCode,
   onExportJson,
   onLogout,
+  pushSupported,
+  pushSubscribed,
+  pushBusy,
+  onTogglePush,
+  canInstallPwa,
+  onInstallPwa,
 }: SettingsModalProps) {
   const parsed = splitDialCode(currentUserPhone);
   const [nameDraft, setNameDraft] = useState(communityName);
@@ -225,6 +237,44 @@ export function SettingsModal({
             <span>Copier</span>
           </button>
         </div>
+
+        {pushSupported && (
+          <div className="setting-row" style={{ marginTop: 8 }}>
+            <div>
+              <div className="setting-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <BellRing size={14} color="var(--emerald)" />
+                <span>Notifications Push (téléphone)</span>
+              </div>
+              <div className="setting-hint">
+                {pushSubscribed
+                  ? 'Activées sur cet appareil pour les rappels automatiques.'
+                  : 'Reçois les rappels même quand l’application est fermée.'}
+              </div>
+            </div>
+            <button
+              type="button"
+              className={pushSubscribed ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
+              disabled={pushBusy}
+              onClick={onTogglePush}
+            >
+              <Smartphone size={14} />
+              <span>{pushBusy ? '...' : pushSubscribed ? 'Désactiver' : 'Activer'}</span>
+            </button>
+          </div>
+        )}
+
+        {canInstallPwa && (
+          <div className="setting-row" style={{ marginTop: 8 }}>
+            <div>
+              <div className="setting-label">Installer Al-Kamil</div>
+              <div className="setting-hint">Ajoute l’app sur ton écran d’accueil (PWA).</div>
+            </div>
+            <button type="button" className="btn-secondary btn-sm" onClick={onInstallPwa}>
+              <Download size={14} />
+              <span>Installer</span>
+            </button>
+          </div>
+        )}
 
         <div
           style={{

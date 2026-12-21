@@ -63,6 +63,18 @@ export interface CommunityRulesPayload {
   pushRemindersEnabled: boolean;
 }
 
+export interface CronRunEntry {
+  id: string;
+  communityId: string;
+  weekId: string;
+  runDate: string;
+  mode: string;
+  inAppSent: number;
+  pushSent: number;
+  whatsappSent: number;
+  createdAt: string;
+}
+
 export interface AppNotification {
   id: string;
   communityId: string;

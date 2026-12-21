@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { BellRing, CheckCircle2, HandHeart, Phone } from 'lucide-react';
+import { Award, BellRing, CheckCircle2, Copy, HandHeart, MessageCircle, Phone } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { ClaimJuzModal } from './components/ClaimJuzModal';
 import { CloseRoundModal } from './components/CloseRoundModal';
@@ -22,14 +22,19 @@ import {
   apiCloseRound,
   apiConfirmFriday,
   apiCreateCommunity,
+  apiDeletePushSubscription,
+  apiFetchCronRuns,
+  apiGetVapidPublicKey,
   apiJoinByCode,
   apiLogReminder,
   apiMarkAllNotificationsRead,
   apiMarkNotificationRead,
   apiReleaseJuz,
+  apiSavePushSubscription,
   apiSendNotifications,
   apiToggleAdminRole,
   apiToggleComplete,
+  apiTriggerAutoReminders,
   apiUpdateCommunitySettings,
   apiUpdateNote,
   apiUpdateProfile,
@@ -40,13 +45,21 @@ import type {
   AppNotification,
   Community,
   CommunityRulesPayload,
+  CronRunEntry,
   JuzFilter,
   NextRoundStrategy,
   ReminderSettings,
   UserProfile,
 } from './types/kamil';
 import { translateAuthError } from './utils/authErrors';
+import { buildClosingSummary } from './utils/closingSummary';
 import { formatDurationLabel, formatJuzList, getEffectiveNow } from './utils/cycle';
+import {
+  getExistingPushSubscription,
+  isPushSupported,
+  subscribeDeviceToPush,
+  unsubscribeDeviceFromPush,
+} from './utils/push';
 import {
   canAdminUndoValidation,
   canEditJuzNote,
@@ -65,6 +78,11 @@ import {
 } from './utils/phone';
 import { evaluateReminders } from './utils/reminders';
 import { exportAppStateAsJson } from './utils/storage';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 interface ToastItem {
   id: string;
@@ -111,6 +129,12 @@ export function App() {
   const [quickDialCode, setQuickDialCode] = useState(DEFAULT_DIAL_CODE);
   const [quickPhoneLocal, setQuickPhoneLocal] = useState('');
   const [savingQuickPhone, setSavingQuickPhone] = useState(false);
+  const [pushSupported] = useState(() => isPushSupported());
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [installPromptEvent, setInstallPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const [cronRuns, setCronRuns] = useState<CronRunEntry[]>([]);
+  const [autoRunBusy, setAutoRunBusy] = useState(false);
   const refreshTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback(
@@ -223,6 +247,49 @@ export function App() {
     const timer = window.setInterval(() => setClockTick(Date.now()), 60000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Check existing Web Push subscription on mount
+  useEffect(() => {
+    if (!pushSupported) return;
+    let active = true;
+    getExistingPushSubscription()
+      .then((sub) => {
+        if (active) setPushSubscribed(Boolean(sub));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pushSupported]);
+
+  // Capture PWA install prompt
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => setInstallPromptEvent(null);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  // Load recent automatic cron runs for the active community
+  useEffect(() => {
+    if (!session?.user || !activeCommunityId) return;
+    let active = true;
+    apiFetchCronRuns(activeCommunityId)
+      .then((rows) => {
+        if (active) setCronRuns(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [session, activeCommunityId]);
 
   const currentUser: UserProfile | null = useMemo(() => {
     if (!session?.user) return null;
@@ -747,6 +814,64 @@ export function App() {
     }
   }, [activeCommunity, evaluation, showToast]);
 
+  const handleTogglePushSubscription = useCallback(async () => {
+    if (!currentUser || !pushSupported) return;
+    setPushBusy(true);
+    try {
+      if (pushSubscribed) {
+        const endpoint = await unsubscribeDeviceFromPush();
+        if (endpoint) await apiDeletePushSubscription(endpoint);
+        setPushSubscribed(false);
+        showToast('Notifications Push désactivées sur cet appareil.');
+      } else {
+        const vapidPub = await apiGetVapidPublicKey();
+        if (!vapidPub) throw new Error('Clé Push serveur introuvable.');
+        const sub = await subscribeDeviceToPush(vapidPub);
+        await apiSavePushSubscription(currentUser.id, sub);
+        setPushSubscribed(true);
+        showToast('Notifications Push activées sur cet appareil !', 'gold');
+      }
+    } catch (err) {
+      showToast(extractErrorMessage(err), 'error');
+    } finally {
+      setPushBusy(false);
+    }
+  }, [currentUser, pushSupported, pushSubscribed, showToast]);
+
+  const handleInstallPwa = useCallback(async () => {
+    if (!installPromptEvent) return;
+    await installPromptEvent.prompt();
+    const { outcome } = await installPromptEvent.userChoice;
+    if (outcome === 'accepted') {
+      setInstallPromptEvent(null);
+      showToast('Al-Kamil est installé sur ton écran d’accueil.', 'gold');
+    }
+  }, [installPromptEvent, showToast]);
+
+  const handleTriggerAutoReminders = useCallback(async () => {
+    if (!activeCommunity || !currentUserIsAdmin) return;
+    setAutoRunBusy(true);
+    try {
+      const res = await apiTriggerAutoReminders(activeCommunity.id, true);
+      const rows = await apiFetchCronRuns(activeCommunity.id);
+      setCronRuns(rows);
+      await refreshData(true);
+      const first = res.results?.[0];
+      if (!first) {
+        showToast('Aucun rappel à envoyer pour aujourd’hui.');
+      } else {
+        showToast(
+          `Envoi auto terminé : ${first.inApp} in-app, ${first.pushed ?? 0} push${first.wa > 0 ? `, ${first.wa} WA` : ''}.`,
+          'gold'
+        );
+      }
+    } catch (err) {
+      showToast(extractErrorMessage(err), 'error');
+    } finally {
+      setAutoRunBusy(false);
+    }
+  }, [activeCommunity, currentUserIsAdmin, refreshData, showToast]);
+
   const handleConfirmCloseRound = useCallback(
     async (strategy: NextRoundStrategy) => {
       if (!activeCommunity || !currentUserIsAdmin) {
@@ -916,6 +1041,18 @@ export function App() {
     ? activeCommunity.assignments.find((a) => a.juzNumber === selectedJuzNumber) ?? null
     : null;
 
+  const closingSummary =
+    evaluation.stage === 'closing'
+      ? buildClosingSummary(
+          activeCommunity.name,
+          activeCommunity.roundNumber,
+          activeCommunity.currentWeekId,
+          activeCommunity.durationDays,
+          activeCommunity.assignments,
+          usersById
+        )
+      : null;
+
   return (
     <div className="app-shell has-bottom-nav">
       <HeaderBar
@@ -959,6 +1096,59 @@ export function App() {
               handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
             }
           />
+
+          {activeTab === 'board' && closingSummary && (
+            <div className="action-card is-closing" role="region" aria-label="Bilan de clôture">
+              <div className="action-card-head">
+                <Award size={22} color="var(--gold)" style={{ flexShrink: 0 }} />
+                <div className="action-card-body">
+                  <strong>
+                    {closingSummary.isComplete
+                      ? `Alhamdulillah ! Khatm complet (30 / 30)`
+                      : `Jour de clôture : ${closingSummary.completedCount} / 30 juz validés`}
+                  </strong>
+                  <span>
+                    {closingSummary.thankedReaders.length > 0
+                      ? `Merci à ${closingSummary.thankedReaders
+                          .slice(0, 5)
+                          .map((r) => r.name)
+                          .join(', ')}${closingSummary.thankedReaders.length > 5 ? '…' : ''}.`
+                      : 'Le bilan de ce tour est prêt à partager sur WhatsApp.'}
+                  </span>
+                </div>
+              </div>
+              <div className="action-card-btns" style={{ flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() =>
+                    handleCopyText(closingSummary.whatsappText, 'Bilan copié pour WhatsApp.')
+                  }
+                >
+                  <Copy size={14} />
+                  <span>Copier le bilan</span>
+                </button>
+                <a
+                  href={closingSummary.whatsappShareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-whatsapp btn-sm"
+                >
+                  <MessageCircle size={14} />
+                  <span>Partager WhatsApp</span>
+                </a>
+                {currentUserIsAdmin && (
+                  <button
+                    type="button"
+                    className="btn-gold btn-sm"
+                    onClick={() => setCloseModalOpen(true)}
+                  >
+                    Ouvrir le tour #{activeCommunity.roundNumber + 1}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {activeTab === 'board' && showReleaseQuestion && (
             <div className="action-card is-friday" role="region" aria-label="Suggestion de libération">
@@ -1114,6 +1304,15 @@ export function App() {
               onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
               onCopyText={handleCopyText}
               onTestBrowserNotification={() => void handleTestBrowserNotification()}
+              cronRuns={cronRuns}
+              autoRunBusy={autoRunBusy}
+              onTriggerAutoReminders={() => void handleTriggerAutoReminders()}
+              pushSupported={pushSupported}
+              pushSubscribed={pushSubscribed}
+              pushBusy={pushBusy}
+              onTogglePush={() => void handleTogglePushSubscription()}
+              canInstallPwa={Boolean(installPromptEvent)}
+              onInstallPwa={() => void handleInstallPwa()}
             />
           )}
 
@@ -1173,6 +1372,7 @@ export function App() {
         durationDays={activeCommunity.durationDays}
         communityName={activeCommunity.name}
         assignments={activeCommunity.assignments}
+        usersById={usersById}
         onConfirmCloseRound={(strategy) => void handleConfirmCloseRound(strategy)}
         onCopyText={handleCopyText}
       />
@@ -1214,6 +1414,12 @@ export function App() {
           showToast('Sauvegarde JSON téléchargée.');
         }}
         onLogout={() => void handleLogout()}
+        pushSupported={pushSupported}
+        pushSubscribed={pushSubscribed}
+        pushBusy={pushBusy}
+        onTogglePush={() => void handleTogglePushSubscription()}
+        canInstallPwa={Boolean(installPromptEvent)}
+        onInstallPwa={() => void handleInstallPwa()}
       />
 
       {toasts.length > 0 && (

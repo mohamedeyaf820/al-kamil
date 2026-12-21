@@ -5,7 +5,9 @@ import {
   BellRing,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
+  Download,
   HandHeart,
   Mail,
   MessageCircle,
@@ -13,7 +15,7 @@ import {
   Send,
   Smartphone,
 } from 'lucide-react';
-import type { ReminderLogEntry, ReminderSettings, UserProfile } from '../types/kamil';
+import type { CronRunEntry, ReminderLogEntry, ReminderSettings, UserProfile } from '../types/kamil';
 import {
   DAY_NAMES_FULL,
   DAY_NAMES_SHORT,
@@ -45,6 +47,15 @@ interface RemindersViewProps {
   ) => void;
   onCopyText: (text: string, feedback: string) => void;
   onTestBrowserNotification: () => void;
+  cronRuns: CronRunEntry[];
+  autoRunBusy: boolean;
+  onTriggerAutoReminders: () => void;
+  pushSupported: boolean;
+  pushSubscribed: boolean;
+  pushBusy: boolean;
+  onTogglePush: () => void;
+  canInstallPwa: boolean;
+  onInstallPwa: () => void;
 }
 
 export function RemindersView({
@@ -66,6 +77,15 @@ export function RemindersView({
   onLogReminder,
   onCopyText,
   onTestBrowserNotification,
+  cronRuns,
+  autoRunBusy,
+  onTriggerAutoReminders,
+  pushSupported,
+  pushSubscribed,
+  pushBusy,
+  onTogglePush,
+  canInstallPwa,
+  onInstallPwa,
 }: RemindersViewProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -199,10 +219,69 @@ export function RemindersView({
       {/* Admin quick broadcast real in-app notifications */}
       {isAdmin && (
         <div className="card-box" style={{ marginBottom: 18 }}>
-          <h3 className="card-box-title">Envoyer des notifications réelles (in-app)</h3>
-          <p className="card-box-sub">
-            Les notifications arrivent instantanément dans la cloche de chaque membre connecté.
-          </p>
+          <div className="automation-head">
+            <div>
+              <h3 className="card-box-title">Automatisation serveur (pg_cron + Push + WhatsApp)</h3>
+              <p className="card-box-sub">
+                Chaque heure (UTC/Dakar), le serveur vérifie les règles de ce Khatm et envoie automatiquement les rappels prévus.
+              </p>
+            </div>
+            <span className="status-pill is-live">
+              <Clock size={12} />
+              <span>Cron actif</span>
+            </span>
+          </div>
+
+          <div className="automation-meta-row">
+            <div className="form-field" style={{ marginBottom: 0, minWidth: 160 }}>
+              <label htmlFor="rules-hour" className="form-label" style={{ fontSize: '0.78rem' }}>
+                Heure d’envoi auto (Dakar/UTC)
+              </label>
+              <select
+                id="rules-hour"
+                className="select"
+                value={String(settings.reminderHour)}
+                onChange={(e) => onUpdateSettings({ reminderHour: Number(e.target.value) })}
+              >
+                {[6, 7, 8, 9, 10, 12, 14, 16, 18, 19, 20, 21].map((h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, '0')}:00
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              disabled={autoRunBusy}
+              onClick={onTriggerAutoReminders}
+            >
+              <Send size={14} />
+              <span>{autoRunBusy ? 'Envoi auto...' : 'Lancer les rappels auto maintenant'}</span>
+            </button>
+          </div>
+
+          {cronRuns.length > 0 && (
+            <div className="cron-runs-mini">
+              {cronRuns.slice(0, 3).map((r) => (
+                <div key={r.id} className="cron-run-chip">
+                  <strong>{r.mode}</strong>
+                  <span>{r.runDate}</span>
+                  <span>
+                    {r.inAppSent} in-app · {r.pushSent} push
+                    {r.whatsappSent > 0 ? ` · ${r.whatsappSent} WA` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="automation-divider" />
+
+          <h4 className="card-box-title" style={{ fontSize: 'var(--text-sm)', marginBottom: 6 }}>
+            Envoi manuel rapide (in-app)
+          </h4>
           <div className="broadcast-grid">
             <button
               type="button"
@@ -535,15 +614,48 @@ export function RemindersView({
               </label>
             </div>
 
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              style={{ width: '100%', marginTop: 12 }}
-              onClick={onTestBrowserNotification}
-            >
-              <BellRing size={14} />
-              <span>Tester une notification locale</span>
-            </button>
+            <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+              {pushSupported && (
+                <button
+                  type="button"
+                  className={pushSubscribed ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'}
+                  style={{ width: '100%' }}
+                  disabled={pushBusy}
+                  onClick={onTogglePush}
+                >
+                  <Smartphone size={14} />
+                  <span>
+                    {pushBusy
+                      ? 'Mise à jour...'
+                      : pushSubscribed
+                      ? 'Désactiver le Push sur cet appareil'
+                      : 'Activer les notifications Push téléphone'}
+                  </span>
+                </button>
+              )}
+
+              {canInstallPwa && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  style={{ width: '100%' }}
+                  onClick={onInstallPwa}
+                >
+                  <Download size={14} />
+                  <span>Installer Al-Kamil sur l’écran d’accueil</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                style={{ width: '100%' }}
+                onClick={onTestBrowserNotification}
+              >
+                <BellRing size={14} />
+                <span>Tester une notification locale</span>
+              </button>
+            </div>
           </div>
 
           <div className="card-box">
