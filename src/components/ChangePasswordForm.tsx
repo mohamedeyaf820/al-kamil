@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { translateAuthError } from '../utils/authErrors';
+import { isLeakedPassword, LEAKED_PASSWORD_MESSAGE } from '../utils/pwned';
 
 /** Changer son mot de passe tant qu'on est connecté, sans code ni Admin. */
 export function ChangePasswordForm() {
@@ -18,6 +19,11 @@ export function ChangePasswordForm() {
       return;
     }
     setBusy(true);
+    if (await isLeakedPassword(password)) {
+      setBusy(false);
+      setError(LEAKED_PASSWORD_MESSAGE);
+      return;
+    }
     const { error: updateError } = await supabase.auth.updateUser({ password });
     setBusy(false);
     if (updateError) {

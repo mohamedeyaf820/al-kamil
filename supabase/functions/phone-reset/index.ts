@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { notifySuperAdmins } from "./push.ts";
+import { isLeakedPassword, LEAKED_PASSWORD_MESSAGE } from "./pwned.ts";
 
 const H = {
   "Access-Control-Allow-Origin": "*",
@@ -86,6 +87,10 @@ Deno.serve(async (req) => {
   }
   if (newPassword.length < 8 || newPassword.length > 128) {
     return J({ error: "Mot de passe invalide (min 8 caracteres)." }, 400);
+  }
+  // Avant de consommer le code : un refus ne doit pas le brûler.
+  if (await isLeakedPassword(newPassword)) {
+    return J({ error: LEAKED_PASSWORD_MESSAGE }, 400);
   }
 
   const { data: profile } = await sb

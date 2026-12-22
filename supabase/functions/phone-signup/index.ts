@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { isLeakedPassword, LEAKED_PASSWORD_MESSAGE } from "./pwned.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -102,6 +103,10 @@ Deno.serve(async (req: Request) => {
     }
   }
   await supabaseAdmin.from("kamil_signup_attempts").insert({ ip_hash: ipHash, phone: cleanPhone });
+
+  if (await isLeakedPassword(password)) {
+    return jsonResponse({ error: LEAKED_PASSWORD_MESSAGE }, 400);
+  }
 
   // Check if phone number is already registered in kamil_profiles
   const { data: existingProfile, error: checkErr } = await supabaseAdmin

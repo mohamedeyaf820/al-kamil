@@ -26,6 +26,8 @@ Application web mobile-first multi-communautés propulsée par **React + TypeScr
 4. Déploie !
 5. Applique les migrations de `supabase/migrations/` puis déploie les Edge Functions de `supabase/functions/` (`phone-signup`, `phone-reset`, `auto-reminders`) sans vérification JWT (`--no-verify-jwt`).
 
+Le projet Vercel est relié à GitHub : chaque push sur `main` publie le site automatiquement.
+
 ## Développement local
 
 ```bash
