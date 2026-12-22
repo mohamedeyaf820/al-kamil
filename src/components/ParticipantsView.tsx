@@ -4,7 +4,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  KeyRound,
   Lock,
   MessageCircle,
   Pencil,
@@ -39,7 +38,6 @@ interface ParticipantsViewProps {
   onOpenClaimModal: () => void;
   onUpdateUser: (userId: string, patch: { phone?: string; remindersMuted?: boolean }) => void;
   onLogReminder: (user: UserProfile, pendingJuz: number[], channel: 'whatsapp') => void;
-  onGenerateResetCode: (user: UserProfile) => void;
   onRemoveMember: (user: UserProfile) => void;
 }
 
@@ -66,7 +64,6 @@ export function ParticipantsView({
   onOpenClaimModal,
   onUpdateUser,
   onLogReminder,
-  onGenerateResetCode,
   onRemoveMember,
 }: ParticipantsViewProps) {
   const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
@@ -372,18 +369,6 @@ export function ParticipantsView({
                       >
                         <ShieldCheck size={13} />
                         <span>{memberIsAdmin ? 'Retirer admin' : 'Nommer admin'}</span>
-                      </button>
-                    )}
-
-                    {isAdmin && user.id !== currentUserId && (
-                      <button
-                        type="button"
-                        className="btn-secondary btn-sm"
-                        title="Générer un code de réinitialisation (15 min)"
-                        onClick={() => onGenerateResetCode(user)}
-                      >
-                        <KeyRound size={13} />
-                        <span>Reset MDP</span>
                       </button>
                     )}
 

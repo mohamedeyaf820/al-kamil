@@ -29,7 +29,8 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
-    return await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const base = import.meta.env.BASE_URL;
+    return await navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
   } catch {
     return null;
   }
@@ -37,7 +38,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
 
 export async function getExistingPushSubscription(): Promise<PushSubscription | null> {
   if (!isPushSupported()) return null;
-  const reg = await navigator.serviceWorker.getRegistration('/');
+  const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL);
   if (!reg) return null;
   return reg.pushManager.getSubscription();
 }

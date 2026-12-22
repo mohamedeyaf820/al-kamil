@@ -14,8 +14,14 @@ export function translateAuthError(message: string): string {
   ) {
     return 'Un compte existe déjà avec ce numéro de téléphone.';
   }
+  if (lower.includes('different from the old password')) {
+    return 'Choisis un mot de passe différent de l’ancien.';
+  }
+  if (lower.includes('weak') || lower.includes('pwned')) {
+    return 'Ce mot de passe est trop faible ou trop connu. Choisis-en un autre.';
+  }
   if (lower.includes('password should be at least')) {
-    return 'Le mot de passe doit contenir au moins 6 caractères.';
+    return 'Le mot de passe doit contenir au moins 8 caractères.';
   }
   if (
     lower.includes('invalid email') ||

@@ -9,7 +9,6 @@ import {
   Copy,
   Download,
   HandHeart,
-  Mail,
   MessageCircle,
   RotateCcw,
   Send,
@@ -493,6 +492,31 @@ export function RemindersView({
             )}
           </div>
 
+          {evaluation.mutedUsers.length > 0 && (
+            <div className="card-box">
+              <h3 className="card-box-title">Rappels en pause ({evaluation.mutedUsers.length})</h3>
+              <div className="exempt-list">
+                {evaluation.mutedUsers.map(({ user, pendingJuz }) => (
+                  <div key={user.id} className="exempt-row">
+                    <span>
+                      <strong>{user.name}</strong> · Juz {pendingJuz.join(', ')}
+                    </span>
+                    {user.id === currentUserId && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => onToggleUserMute(user.id)}
+                      >
+                        <BellRing size={13} />
+                        <span>Réactiver</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="card-box">
             <h3 className="card-box-title">Message groupé prêt à copier</h3>
             <p className="reminder-preview" style={{ marginTop: 10 }}>
@@ -656,22 +680,6 @@ export function RemindersView({
                   disabled={!isAdmin}
                   checked={settings.pushRemindersEnabled}
                   onChange={(e) => onUpdateSettings({ pushRemindersEnabled: e.target.checked })}
-                />
-                <span className="switch-track"><span className="switch-thumb" /></span>
-              </label>
-            </div>
-
-            <div className="setting-row">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <Mail size={15} color="var(--emerald)" />
-                <span className="setting-label">Rappels par email</span>
-              </div>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  disabled={!isAdmin}
-                  checked={settings.emailRemindersEnabled}
-                  onChange={(e) => onUpdateSettings({ emailRemindersEnabled: e.target.checked })}
                 />
                 <span className="switch-track"><span className="switch-thumb" /></span>
               </label>

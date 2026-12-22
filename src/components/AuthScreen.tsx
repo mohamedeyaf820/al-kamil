@@ -34,6 +34,29 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
     setInfoMessage('');
   };
 
+  const requestCode = async () => {
+    setError('');
+    setInfoMessage('');
+    const e164 = normalizePhone(dialCode, phoneInput);
+    if (!isValidE164(e164)) {
+      setError('Entrez un numéro WhatsApp valide (ex : 77 123 45 67).');
+      return;
+    }
+    setLoading(true);
+    const { data, error: fnErr } = await supabase.functions.invoke('phone-reset', {
+      body: { action: 'request', phone: e164 },
+    });
+    setLoading(false);
+    if (fnErr || data?.error) {
+      const body = await (fnErr as { context?: Response } | null)?.context?.json().catch(() => null);
+      setError(translateAuthError(data?.error || body?.error || 'Demande impossible. Réessaie.'));
+      return;
+    }
+    setInfoMessage(
+      'Demande envoyée. Si ce numéro a un compte, le Super-Admin t’enverra un code sur WhatsApp : reviens ici pour le saisir.'
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -41,8 +64,9 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
 
     const cleanEmail = email.trim().toLowerCase();
 
-    if (password.length < 6) {
-      setError('Le mot de passe doit contenir au moins 6 caractères.');
+    // Les comptes créés avant la règle des 8 caractères doivent pouvoir se connecter.
+    if (mode !== 'login' && password.length < 8) {
+      setError('Le mot de passe doit contenir au moins 8 caractères.');
       return;
     }
 
@@ -55,7 +79,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
     if (mode === 'reset') {
       const cleanCode = resetCode.replace(/\D/g, '');
       if (cleanCode.length !== 6) {
-        setError('Entre le code à 6 chiffres fourni par l’admin de ton Khatm.');
+        setError('Entre le code à 6 chiffres reçu sur WhatsApp.');
         return;
       }
       setLoading(true);
@@ -188,7 +212,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
           {mode === 'signup'
             ? 'Crée ton compte avec ton numéro WhatsApp pour rejoindre un Khatm et recevoir les rappels.'
             : mode === 'reset'
-            ? 'Entre ton numéro WhatsApp, le code à 6 chiffres fourni par ton Admin (valable 15 min) et ton nouveau mot de passe.'
+            ? 'Demande un code : le Super-Admin te l’enverra sur WhatsApp, cela peut prendre un moment. Saisis-le (valable 30 min) avec ton nouveau mot de passe.'
             : 'Connecte-toi avec ton numéro WhatsApp pour suivre tes juz et valider ta lecture.'}
         </p>
 
@@ -288,15 +312,28 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             </div>
             {mode === 'signup' && (
               <span className="setting-hint">
-                Obligatoire pour recevoir les rappels de tes juz. Visible uniquement par toi et les admins.
+                Obligatoire pour recevoir les rappels de tes juz. Visible par toi, les admins de tes Khatms et le gestionnaire de l’application.
               </span>
             )}
           </div>
 
           {mode === 'reset' && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ width: '100%', justifyContent: 'center', marginBottom: 14 }}
+              disabled={loading}
+              onClick={() => void requestCode()}
+            >
+              <KeyRound size={15} />
+              <span>Demander un code</span>
+            </button>
+          )}
+
+          {mode === 'reset' && (
             <div className="form-field">
               <label htmlFor="auth-reset-code" className="form-label">
-                Code Admin (6 chiffres)
+                Code reçu (6 chiffres)
               </label>
               <input
                 id="auth-reset-code"
@@ -324,7 +361,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
                 id="auth-password"
                 type={showPassword ? 'text' : 'password'}
                 className="input input-lg"
-                placeholder={mode === 'login' ? '••••••••' : 'Au moins 6 caractères'}
+                placeholder={mode === 'login' ? '••••••••' : 'Au moins 8 caractères'}
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
@@ -411,7 +448,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
                 className="text-link-btn"
                 onClick={() => switchMode('reset')}
               >
-                Mot de passe oublié ? (code Admin)
+                Mot de passe oublié ?
               </button>
             )}
             {mode === 'reset' && (
@@ -427,7 +464,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
         </form>
 
         <p className="auth-security-note">
-          Authentification sécurisée par Supabase · Numéro protégé et visible uniquement par toi et les admins.
+          Authentification sécurisée par Supabase · Numéro protégé, visible seulement par toi, les admins et le gestionnaire.
         </p>
       </div>
     </div>

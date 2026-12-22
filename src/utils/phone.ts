@@ -35,7 +35,8 @@ export function normalizePhone(dialCode: string, localInput: string): string {
   if (localDigits.startsWith('00')) {
     return `+${localDigits.slice(2)}`;
   }
-  if (localDigits.startsWith('0')) {
+  // En Côte d'Ivoire (+225), le 0 initial fait partie du numéro
+  if (localDigits.startsWith('0') && dialDigits !== '225') {
     localDigits = localDigits.replace(/^0+/, '');
   }
   if (!localDigits) return '';

@@ -73,7 +73,8 @@ export function JuzDetailDrawer({
   const validator = assignment.completedByUserId
     ? users.find((u) => u.id === assignment.completedByUserId) ?? null
     : currentReader;
-  const sortedUsers = [...users].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  // Un ancien membre reste affiché comme lecteur mais ne peut plus recevoir de juz
+  const sortedUsers = users.filter((u) => u.createdAt !== '').sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const isMine = assignment.userId === currentUserId;
 
   const canValidate = canValidateJuz(assignment, currentUserId, isAdmin);
@@ -366,7 +367,7 @@ export function JuzDetailDrawer({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
               {assignment.releasedForHelp
-                ? `Ce juz a été libéré${assignment.releasedByName ? ` par ${assignment.releasedByName}` : ''} afin qu'un volontaire puisse le reprendre avant samedi.`
+                ? `Ce juz a été libéré${assignment.releasedByName ? ` par ${assignment.releasedByName}` : ''} afin qu'un volontaire puisse le reprendre avant la clôture.`
                 : 'Ce juz est libre. Prends-le pour toi en un clic.'}
             </p>
 

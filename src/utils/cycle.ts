@@ -63,14 +63,23 @@ export function formatDurationLabel(durationDays: number): string {
   return `${durationDays} jours`;
 }
 
+/** Début de la semaine du cycle qui contient `now` (utile pour les cycles de 2 semaines et plus). */
+export function getCurrentWeekStart(startDateId: string, durationDays: number, now: Date): Date {
+  const start = fromDateId(startDateId);
+  const elapsed = Math.floor((now.getTime() - start.getTime()) / 86400000);
+  const clamped = Math.max(0, Math.min(Math.max(1, durationDays) - 1, elapsed));
+  return addDays(start, Math.floor(clamped / 7) * 7);
+}
+
 export function getEffectiveNow(
   startDateId: string,
   simulatedDayOfWeek: number | null,
-  realNow: Date = new Date()
+  realNow: Date = new Date(),
+  durationDays = 7
 ): Date {
   if (simulatedDayOfWeek === null) return realNow;
-  // Find the nearest occurrence of simulatedDayOfWeek within [startDate, startDate + 6]
-  const start = fromDateId(startDateId);
+  // Occurrence du jour simulé dans la semaine de cycle en cours
+  const start = getCurrentWeekStart(startDateId, durationDays, realNow);
   const diff = (simulatedDayOfWeek - start.getDay() + 7) % 7;
   const base = addDays(start, diff);
   base.setHours(10, 30, 0, 0);
@@ -97,10 +106,11 @@ export function getWeeklyStripSlots(
   activeDayOfWeek: number,
   reminderDays: number[],
   remindAllDays: number[],
-  releaseSuggestionDay: number | null
+  releaseSuggestionDay: number | null,
+  now: Date = new Date()
 ): CycleDaySlot[] {
-  const start = fromDateId(startDateId);
-  const closingDayOfWeek = getCycleEndDate(startDateId, durationDays).getDay();
+  const start = getCurrentWeekStart(startDateId, durationDays, now);
+  const closingDateId = toDateId(getCycleEndDate(startDateId, durationDays));
 
   return Array.from({ length: 7 }, (_, offset) => {
     const date = addDays(start, offset);
@@ -116,7 +126,7 @@ export function getWeeklyStripSlots(
       isReminderDay: reminderDays.includes(dow),
       isRemindAllDay: remindAllDays.includes(dow),
       isReleaseSuggestionDay: releaseSuggestionDay === dow,
-      isClosingDay: dow === closingDayOfWeek,
+      isClosingDay: toDateId(date) === closingDateId,
     };
   });
 }

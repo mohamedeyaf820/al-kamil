@@ -12,6 +12,7 @@ import {
   formatJuzList,
   formatShortDate,
   getCycleEndDate,
+  toDateId,
 } from './cycle';
 
 export interface ReminderEvaluation {
@@ -148,9 +149,11 @@ export function buildWhatsAppUrl(phone: string, message: string): string {
 
 export function getActiveStage(
   activeDayOfWeek: number,
-  closingDayOfWeek: number,
+  isClosingReached: boolean,
   settings: ReminderSettings
 ): ReminderStage {
+  // La clôture dépend de la date (et non du jour de semaine) et prime sur les rappels.
+  if (isClosingReached) return 'closing';
   if (!settings.enabled) return 'none';
   if (settings.releaseSuggestionDay !== null && activeDayOfWeek === settings.releaseSuggestionDay) {
     return 'release_suggestion';
@@ -160,9 +163,6 @@ export function getActiveStage(
   }
   if (settings.reminderDays.includes(activeDayOfWeek)) {
     return 'pending';
-  }
-  if (activeDayOfWeek === closingDayOfWeek) {
-    return 'closing';
   }
   return 'none';
 }
@@ -175,17 +175,19 @@ export function evaluateReminders(
   settings: ReminderSettings,
   startDateId: string,
   durationDays: number,
-  activeDayOfWeek: number
+  activeDayOfWeek: number,
+  activeDate: Date,
+  mutedUserIds: string[] = []
 ): ReminderEvaluation {
   const endDate = getCycleEndDate(startDateId, durationDays);
   const closingDayIndex = endDate.getDay();
   const closingDayName = DAY_NAMES_FULL[closingDayIndex];
   const closingDateLabel = `${closingDayName.toLowerCase()} ${formatShortDate(endDate)}`;
 
-  const stage = getActiveStage(activeDayOfWeek, closingDayIndex, settings);
+  const isClosingDay = toDateId(activeDate) >= toDateId(endDate);
+  const stage = getActiveStage(activeDayOfWeek, isClosingDay, settings);
   const isReminderDay = stage !== 'none';
   const isReleaseSuggestionDay = stage === 'release_suggestion';
-  const isClosingDay = activeDayOfWeek === closingDayIndex;
 
   const candidates: ReminderCandidate[] = [];
   const mutedUsers: { user: UserProfile; pendingJuz: number[] }[] = [];
@@ -221,7 +223,7 @@ export function evaluateReminders(
 
     totalPendingJuz += pendingJuz.length;
 
-    if (user.remindersMuted) {
+    if (user.remindersMuted || mutedUserIds.includes(user.id)) {
       mutedUsers.push({ user, pendingJuz });
       continue;
     }
@@ -281,7 +283,7 @@ export function evaluateReminders(
   let headline: string;
   let description: string;
 
-  if (!settings.enabled) {
+  if (!settings.enabled && stage !== 'closing') {
     headline = 'Rappels désactivés pour ce Khatm';
     description = "L'admin peut réactiver les rappels personnalisés ci-dessous.";
   } else if (candidates.length === 0 && releasedForHelpJuz.length === 0) {
@@ -301,7 +303,7 @@ export function evaluateReminders(
     headline = `Rappel non validés (${DAY_NAMES_FULL[activeDayOfWeek]})`;
     description = `${candidates.length} lecteur${candidates.length > 1 ? 's à relancer' : ' à relancer'} (${totalPendingJuz} juz restants). ${exemptUsers.length} lecteur${exemptUsers.length > 1 ? 's ont' : ' a'} déjà validé.`;
   } else if (stage === 'closing') {
-    headline = `Clôture aujourd'hui (${closingDateLabel})`;
+    headline = `Clôture atteinte (${closingDateLabel})`;
     description = `${totalPendingJuz} juz encore non validé${totalPendingJuz > 1 ? 's' : ''} avant la fermeture de ce cycle.`;
   } else {
     headline = `Règles du Khatm : ${formatDayList(allRuleDays)}`;

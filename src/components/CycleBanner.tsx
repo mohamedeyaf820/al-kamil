@@ -52,7 +52,8 @@ export function CycleBanner({
     activeDayOfWeek,
     reminderSettings.reminderDays,
     reminderSettings.remindAllDays,
-    reminderSettings.releaseSuggestionDay
+    reminderSettings.releaseSuggestionDay,
+    effectiveNow
   );
   const countdown = getCountdownToEnd(startDateId, durationDays, effectiveNow);
   const endDate = getCycleEndDate(startDateId, durationDays);

@@ -1,10 +1,10 @@
 # Al-Kamil · Lecture collective du Coran par Juz
 
-Application web mobile-first multi-communautés propulsée par **React + TypeScript + Vite + Supabase (Auth, PostgreSQL, RLS, Realtime)** et calligraphie coranique **Amiri Quran / Noto Naskh Arabic**.
+Application web mobile-first multi-communautés propulsée par **React + TypeScript + Vite + Supabase (Auth, PostgreSQL, RLS, Realtime)** et polices **Plus Jakarta Sans** et **Scheherazade New** (arabe).
 
 ## Fonctionnalités
 
-- **Authentification sécurisée Supabase** (Email + mot de passe, création de compte, mot de passe oublié).
+- **Authentification sécurisée Supabase** (numéro WhatsApp + mot de passe ; mot de passe oublié via une demande dans l’application, puis un code à 6 chiffres envoyé sur WhatsApp par le Super-Admin).
 - **Multi-communautés avec règles personnalisées par Khatm** :
   - Durée flexible : **1 semaine**, **2 semaines**, **1 mois**, **2 mois** ou nombre de jours personnalisé.
   - Jour de début au choix (Dimanche → Samedi, Samedi → Samedi, etc.).
@@ -24,7 +24,7 @@ Application web mobile-first multi-communautés propulsée par **React + TypeScr
    - `VITE_SUPABASE_URL` : URL de ton projet Supabase (`https://<ref>.supabase.co`)
    - `VITE_SUPABASE_PUBLISHABLE_KEY` : clé publishable Supabase (`sb_publishable_...`)
 4. Déploie !
-5. Dans **Supabase → Authentication → URL Configuration**, ajoute ton URL Vercel (ex. `https://al-kamil.vercel.app`) dans **Site URL** et **Redirect URLs** afin que la confirmation email et la réinitialisation de mot de passe fonctionnent.
+5. Applique les migrations de `supabase/migrations/` puis déploie les Edge Functions de `supabase/functions/` (`phone-signup`, `phone-reset`, `auto-reminders`) sans vérification JWT (`--no-verify-jwt`).
 
 ## Développement local
 

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Award, BellRing, CheckCircle2, Copy, HandHeart, KeyRound, MessageCircle, Phone, X } from 'lucide-react';
+import { Award, BellRing, CheckCircle2, Copy, HandHeart, MessageCircle, Phone } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { CommunitiesHub } from './components/CommunitiesHub';
 import { CycleBanner } from './components/CycleBanner';
@@ -44,7 +44,6 @@ import {
   apiCreateCommunity,
   apiDeletePushSubscription,
   apiFetchCronRuns,
-  apiGenerateResetCode,
   apiGetVapidPublicKey,
   apiIsSuperAdmin,
   apiJoinByCode,
@@ -65,7 +64,6 @@ import {
   apiUpdateNote,
   apiUpdateProfile,
   fetchWorkspaceData,
-  type ResetCodeResult,
 } from './services/kamilApi';
 import type {
   ActiveTab,
@@ -103,7 +101,7 @@ import {
   isValidE164,
   normalizePhone,
 } from './utils/phone';
-import { buildWhatsAppUrl, evaluateReminders } from './utils/reminders';
+import { evaluateReminders } from './utils/reminders';
 import { exportAppStateAsJson } from './utils/storage';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -121,6 +119,20 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function formerMember(id: string): UserProfile {
+  return {
+    id,
+    name: 'Ancien membre',
+    phone: '',
+    contactEmail: '',
+    remindersMuted: true,
+    preferredReminderHour: null,
+    emailOptIn: false,
+    pushOptIn: false,
+    createdAt: '',
+  };
+}
+
 function extractErrorMessage(err: unknown): string {
   if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string') {
     return translateAuthError(err.message);
@@ -131,7 +143,9 @@ function extractErrorMessage(err: unknown): string {
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [dataLoading, setDataLoading] = useState(false);
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
+  const userId = session?.user?.id ?? null;
+  const dataLoading = userId !== null && loadedUserId !== userId;
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [communities, setCommunities] = useState<Community[]>([]);
@@ -172,7 +186,6 @@ export function App() {
   const [autoRunBusy, setAutoRunBusy] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [backofficeOpen, setBackofficeOpen] = useState(false);
-  const [resetCodeModal, setResetCodeModal] = useState<ResetCodeResult | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback(
@@ -202,6 +215,12 @@ export function App() {
         setCommunities([]);
         setActiveCommunityId(null);
         setSelectedJuzNumber(null);
+        setNotifications([]);
+        setNotifDrawerOpen(false);
+        setIsSuperAdmin(false);
+        setBackofficeOpen(false);
+        setCronRuns([]);
+        setLoadedUserId(null);
       }
     });
 
@@ -211,30 +230,21 @@ export function App() {
     };
   }, []);
 
-  const refreshData = useCallback(
-    async (silent = false) => {
-      if (!session?.user) return;
-      if (!silent) setDataLoading(true);
-      try {
-        const res = await fetchWorkspaceData();
-        setUsers(res.users);
-        setCommunities(res.communities);
-        setNotifications(res.notifications);
-        setActiveCommunityId((prev) =>
-          prev && res.communities.some((c) => c.id === prev) ? prev : prev && res.communities.length === 0 ? null : prev
-        );
-      } catch (err) {
-        showToast(extractErrorMessage(err), 'error');
-      } finally {
-        if (!silent) setDataLoading(false);
-      }
-    },
-    [session, showToast]
-  );
+  const refreshData = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const res = await fetchWorkspaceData();
+      setUsers(res.users);
+      setCommunities(res.communities);
+      setNotifications(res.notifications);
+    } catch (err) {
+      showToast(extractErrorMessage(err), 'error');
+    }
+  }, [userId, showToast]);
 
   // Initial load on sign-in
   useEffect(() => {
-    if (!session?.user) return;
+    if (!userId) return;
     let active = true;
     fetchWorkspaceData()
       .then((res) => {
@@ -248,21 +258,21 @@ export function App() {
         showToast(extractErrorMessage(err), 'error');
       })
       .finally(() => {
-        if (active) setDataLoading(false);
+        if (active) setLoadedUserId(userId);
       });
     return () => {
       active = false;
     };
-  }, [session, showToast]);
+  }, [userId, showToast]);
 
   // Realtime updates across devices
   useEffect(() => {
-    if (!session?.user) return;
+    if (!userId) return;
 
     const scheduleRefresh = () => {
       if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
       refreshTimerRef.current = window.setTimeout(() => {
-        void refreshData(true);
+        void refreshData();
       }, 250);
     };
 
@@ -279,7 +289,7 @@ export function App() {
       if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
       void supabase.removeChannel(channel);
     };
-  }, [session, refreshData]);
+  }, [userId, refreshData]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockTick(Date.now()), 60000);
@@ -330,13 +340,13 @@ export function App() {
 
   // Auto-join pending ?join=CODE once authenticated
   useEffect(() => {
-    if (!session?.user) return;
+    if (!userId) return;
     const pending = window.sessionStorage.getItem('al_kamil_pending_join');
     if (!pending) return;
     window.sessionStorage.removeItem('al_kamil_pending_join');
     apiJoinByCode(pending)
       .then(async (commId) => {
-        await refreshData(true);
+        await refreshData();
         setActiveCommunityId(commId);
         setActiveTab('board');
         showToast(`Bienvenue dans le Khatm (${pending}) !`, 'gold');
@@ -344,11 +354,11 @@ export function App() {
       .catch((err) => {
         showToast(extractErrorMessage(err), 'error');
       });
-  }, [session, refreshData, showToast]);
+  }, [userId, refreshData, showToast]);
 
   // Check if current user is the global Super-Admin
   useEffect(() => {
-    if (!session?.user) return;
+    if (!userId) return;
     let active = true;
     apiIsSuperAdmin()
       .then((ok) => {
@@ -360,11 +370,11 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [userId]);
 
   // Load recent automatic cron runs for the active community
   useEffect(() => {
-    if (!session?.user || !activeCommunityId) return;
+    if (!userId || !activeCommunityId) return;
     let active = true;
     apiFetchCronRuns(activeCommunityId)
       .then((rows) => {
@@ -374,7 +384,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [session, activeCommunityId]);
+  }, [userId, activeCommunityId]);
 
   const currentUser: UserProfile | null = useMemo(() => {
     if (!session?.user) return null;
@@ -410,8 +420,13 @@ export function App() {
   const usersById = useMemo(() => {
     const map = new Map(users.map((u) => [u.id, u]));
     if (currentUser && !map.has(currentUser.id)) map.set(currentUser.id, currentUser);
+    for (const community of communities) {
+      for (const a of community.assignments) {
+        if (a.userId && !map.has(a.userId)) map.set(a.userId, formerMember(a.userId));
+      }
+    }
     return map;
-  }, [users, currentUser]);
+  }, [users, currentUser, communities]);
 
   const currentUserIsAdmin = useMemo(
     () => (activeCommunity && currentUser ? isCommunityAdmin(activeCommunity, currentUser.id) : false),
@@ -425,7 +440,12 @@ export function App() {
 
   const effectiveNow = useMemo(() => {
     if (!activeCommunity) return new Date(clockTick);
-    return getEffectiveNow(activeCommunity.currentWeekId, simulatedDayOffset, new Date(clockTick));
+    return getEffectiveNow(
+      activeCommunity.currentWeekId,
+      simulatedDayOffset,
+      new Date(clockTick),
+      activeCommunity.durationDays
+    );
   }, [activeCommunity, simulatedDayOffset, clockTick]);
 
   const activeDayIndex = activeCommunity
@@ -454,9 +474,11 @@ export function App() {
       activeCommunity.reminderSettings,
       activeCommunity.currentWeekId,
       activeCommunity.durationDays,
-      activeDayIndex
+      activeDayIndex,
+      effectiveNow,
+      activeCommunity.mutedMemberUserIds
     );
-  }, [activeCommunity, communityMembers, activeDayIndex]);
+  }, [activeCommunity, communityMembers, activeDayIndex, effectiveNow]);
 
   const pendingMineByKey = useMemo(() => {
     const set = new Set<string>();
@@ -491,9 +513,19 @@ export function App() {
   );
 
   const handleLogout = useCallback(async () => {
+    // Sans ça, l'appareil garde les rappels de ce compte et le suivant ne peut pas s'abonner.
+    if (pushSubscribed) {
+      try {
+        const endpoint = await unsubscribeDeviceFromPush();
+        if (endpoint) await apiDeletePushSubscription(endpoint);
+        setPushSubscribed(false);
+      } catch {
+        // la déconnexion reste prioritaire
+      }
+    }
     await supabase.auth.signOut();
     showToast('Tu es déconnecté.');
-  }, [showToast]);
+  }, [pushSubscribed, showToast]);
 
   const handleSelectCommunity = useCallback((communityId: string) => {
     setActiveCommunityId(communityId);
@@ -504,16 +536,18 @@ export function App() {
   }, []);
 
   const handleCreateCommunity = useCallback(
-    async (payload: CommunityRulesPayload) => {
+    async (payload: CommunityRulesPayload): Promise<boolean> => {
       try {
         const newId = await apiCreateCommunity(payload);
-        await refreshData(true);
+        await refreshData();
         setActiveCommunityId(newId);
         setActiveTab('board');
         setFilter('all');
         showToast(`Khatm « ${payload.name} » créé avec tes règles. Tu es Admin.`, 'gold');
+        return true;
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
+        return false;
       }
     },
     [refreshData, showToast]
@@ -524,7 +558,7 @@ export function App() {
       if (!activeCommunity || !currentUserIsAdmin) return;
       try {
         const sent = await apiSendNotifications(activeCommunity.id, mode);
-        await refreshData(true);
+        await refreshData();
         if (sent === 0) {
           showToast('Aucun destinataire concerné pour cet envoi.');
         } else {
@@ -577,7 +611,7 @@ export function App() {
     async (code: string): Promise<string | null> => {
       try {
         const commId = await apiJoinByCode(code);
-        await refreshData(true);
+        await refreshData();
         handleSelectCommunity(commId);
         showToast('Communauté rejointe en tant qu’invité.');
         return null;
@@ -622,7 +656,7 @@ export function App() {
 
       try {
         await apiToggleComplete(activeCommunity.id, juzNumber, nextCompleted);
-        await refreshData(true);
+        await refreshData();
         if (nextCompleted && nextTotal === 30) {
           showToast('Alhamdulillah ! Les 30 juz sont tous validés.', 'gold');
         } else if (nextCompleted) {
@@ -644,7 +678,7 @@ export function App() {
       if (!target || !canAdminUndoValidation(target, currentUser.id, currentUserIsAdmin)) return;
       try {
         await apiAdminUndoValidation(activeCommunity.id, juzNumber);
-        await refreshData(true);
+        await refreshData();
         showToast(`Validation du juz ${juzNumber} annulée et journalisée.`);
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -658,7 +692,7 @@ export function App() {
       if (!activeCommunity || !currentUserIsAdmin) return;
       try {
         const nextRole = await apiToggleAdminRole(activeCommunity.id, targetUserId);
-        await refreshData(true);
+        await refreshData();
         const name = usersById.get(targetUserId)?.name ?? 'Ce membre';
         showToast(nextRole === 'admin' ? `${name} est maintenant admin.` : `${name} est maintenant invité.`);
       } catch (err) {
@@ -677,7 +711,7 @@ export function App() {
 
       try {
         await apiClaimJuz(activeCommunity.id, [juzNumber], currentUser.id);
-        await refreshData(true);
+        await refreshData();
         showToast(
           wasFreed
             ? `Merci ${currentUser.name} ! Tu as repris le juz ${juzNumber}.`
@@ -696,7 +730,7 @@ export function App() {
       if (!activeCommunity) return;
       try {
         await apiClaimJuz(activeCommunity.id, payload.juzNumbers, payload.userId);
-        await refreshData(true);
+        await refreshData();
         const targetName = usersById.get(payload.userId)?.name ?? 'Lecteur';
         showToast(`${targetName} a pris ${formatJuzList(payload.juzNumbers)}.`);
       } catch (err) {
@@ -722,7 +756,7 @@ export function App() {
           }
           await apiAssignUser(activeCommunity.id, juzNumber, userId);
         }
-        await refreshData(true);
+        await refreshData();
         const targetName = usersById.get(userId)?.name ?? 'Lecteur';
         showToast(`Juz ${juzNumber} attribué à ${targetName}.`);
       } catch (err) {
@@ -737,9 +771,10 @@ export function App() {
       if (!activeCommunity || !currentUser) return;
       const existing = activeCommunity.assignments.find((a) => a.juzNumber === juzNumber);
       if (!existing || !canEditJuzNote(existing, currentUser.id, currentUserIsAdmin)) return;
+      if (existing.note === note) return;
       try {
         await apiUpdateNote(activeCommunity.id, juzNumber, note);
-        await refreshData(true);
+        await refreshData();
         showToast('Note enregistrée.');
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -753,7 +788,7 @@ export function App() {
       if (!activeCommunity) return;
       try {
         await apiConfirmFriday(activeCommunity.id, juzNumber);
-        await refreshData(true);
+        await refreshData();
         showToast(
           `Confirmé : le juz ${juzNumber} sera lu avant ${evaluation?.closingDateLabel ?? 'la clôture'}.`
         );
@@ -774,7 +809,7 @@ export function App() {
       }
       try {
         await apiReleaseJuz(activeCommunity.id, juzNumber, markForHelp);
-        await refreshData(true);
+        await refreshData();
         showToast(
           markForHelp
             ? `Juz ${juzNumber} libéré et proposé aux lecteurs ayant déjà fini.`
@@ -800,7 +835,7 @@ export function App() {
     ) => {
       try {
         await apiUpdateProfile(userId, patch);
-        await refreshData(true);
+        await refreshData();
         showToast('Profil mis à jour.');
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -822,7 +857,7 @@ export function App() {
       try {
         await apiUpdateProfile(currentUser.id, { phone: e164 });
         setQuickPhoneLocal('');
-        await refreshData(true);
+        await refreshData();
         showToast('Numéro WhatsApp enregistré.', 'gold');
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -834,13 +869,17 @@ export function App() {
   );
 
   const handleToggleUserMute = useCallback(
-    async (userId: string) => {
-      const target = usersById.get(userId);
+    async (targetId: string) => {
+      const target = usersById.get(targetId);
       if (!target) return;
-      const nextMuted = !target.remindersMuted;
+      const communityMuted = activeCommunity?.mutedMemberUserIds.includes(targetId) ?? false;
+      const nextMuted = !(target.remindersMuted || communityMuted);
       try {
-        await apiUpdateProfile(userId, { remindersMuted: nextMuted });
-        await refreshData(true);
+        await apiUpdateProfile(targetId, { remindersMuted: nextMuted });
+        if (!nextMuted && communityMuted && activeCommunity) {
+          await apiSetMemberMute(activeCommunity.id, targetId, false);
+        }
+        await refreshData();
         showToast(
           nextMuted ? `Rappels en pause pour ${target.name}.` : `Rappels réactivés pour ${target.name}.`
         );
@@ -848,7 +887,7 @@ export function App() {
         showToast(extractErrorMessage(err), 'error');
       }
     },
-    [usersById, refreshData, showToast]
+    [usersById, activeCommunity, refreshData, showToast]
   );
 
   const handleLogReminder = useCallback(
@@ -875,7 +914,7 @@ export function App() {
             ? 'wednesday'
             : 'general'
         );
-        await refreshData(true);
+        await refreshData();
         if (channel === 'manual') showToast(`Rappel marqué pour ${user.name}.`);
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -889,7 +928,7 @@ export function App() {
       if (!activeCommunity || !currentUserIsAdmin) return;
       try {
         await apiUpdateCommunitySettings(activeCommunity.id, patch);
-        await refreshData(true);
+        await refreshData();
         if (patch.name) showToast('Nom de la communauté mis à jour.');
         else if (patch.durationDays) showToast('Durée du cycle mise à jour.');
       } catch (err) {
@@ -960,13 +999,14 @@ export function App() {
       const res = await apiTriggerAutoReminders(activeCommunity.id, true);
       const rows = await apiFetchCronRuns(activeCommunity.id);
       setCronRuns(rows);
-      await refreshData(true);
-      const first = res.results?.[0];
-      if (!first) {
+      await refreshData();
+      const sent = (res.results ?? []).filter((r) => r.mode !== 'auto_release');
+      const total = (key: 'inApp' | 'pushed' | 'wa') => sent.reduce((sum, r) => sum + (r[key] ?? 0), 0);
+      if (sent.length === 0) {
         showToast('Aucun rappel à envoyer pour aujourd’hui.');
       } else {
         showToast(
-          `Envoi auto terminé : ${first.inApp} in-app, ${first.pushed ?? 0} push${first.wa > 0 ? `, ${first.wa} WA` : ''}.`,
+          `Envoi auto terminé : ${total('inApp')} in-app, ${total('pushed')} push${total('wa') > 0 ? `, ${total('wa')} WA` : ''}.`,
           'gold'
         );
       }
@@ -982,7 +1022,7 @@ export function App() {
       if (!activeCommunity || !currentUser) return;
       try {
         await apiSetMemberMute(activeCommunity.id, currentUser.id, muted);
-        await refreshData(true);
+        await refreshData();
         showToast(
           muted
             ? `Mode calme activé pour « ${activeCommunity.name} ».`
@@ -1000,7 +1040,7 @@ export function App() {
       try {
         await apiToggleComplete(communityId, juzNumber, true);
         await apiMarkNotificationRead(notifId);
-        await refreshData(true);
+        await refreshData();
         showToast(`Alhamdulillah ! Juz ${juzNumber} validé.`, 'gold');
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -1014,7 +1054,7 @@ export function App() {
       if (!activeCommunity) return;
       try {
         await apiToggleHalfDone(activeCommunity.id, juzNumber, nextHalfDone);
-        await refreshData(true);
+        await refreshData();
         showToast(
           nextHalfDone
             ? `Juz ${juzNumber} : 1er Hizb (1/2) enregistré.`
@@ -1032,7 +1072,7 @@ export function App() {
       if (!activeCommunity || !currentUserIsAdmin) return;
       try {
         const savedCode = await apiSetCustomCode(activeCommunity.id, newCode);
-        await refreshData(true);
+        await refreshData();
         showToast(`Lien d’invitation mis à jour : ?join=${savedCode}`, 'gold');
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -1062,27 +1102,13 @@ export function App() {
       }
       try {
         const released = await apiRemoveMember(activeCommunity.id, target.id);
-        await refreshData(true);
+        await refreshData();
         showToast(`${target.name} retiré (${released} juz libéré${released > 1 ? 's' : ''}).`);
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
       }
     },
     [activeCommunity, currentUserIsAdmin, refreshData, showToast]
-  );
-
-  const handleGenerateResetCode = useCallback(
-    async (target: UserProfile) => {
-      if (!activeCommunity || !currentUserIsAdmin) return;
-      try {
-        const res = await apiGenerateResetCode(activeCommunity.id, target.id);
-        setResetCodeModal(res);
-        showToast(`Code temporaire généré pour ${target.name} (15 min).`, 'gold');
-      } catch (err) {
-        showToast(extractErrorMessage(err), 'error');
-      }
-    },
-    [activeCommunity, currentUserIsAdmin, showToast]
   );
 
   const handleConfirmCloseRound = useCallback(
@@ -1094,13 +1120,23 @@ export function App() {
       try {
         const nextRound = await apiCloseRound(activeCommunity.id, strategy);
         setSimulatedDayByComm((prev) => ({ ...prev, [activeCommunity.id]: null }));
-        await refreshData(true);
+        await refreshData();
         showToast(`Tour clôturé. Bienvenue au tour #${nextRound}.`, 'gold');
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
       }
     },
     [activeCommunity, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  const handleCloseBackoffice = useCallback(() => setBackofficeOpen(false), []);
+  const handleBackofficeError = useCallback((msg: string) => showToast(msg, 'error'), [showToast]);
+  const handleBackofficeDeleted = useCallback(
+    (name: string) => {
+      void refreshData();
+      showToast(`Khatm « ${name} » supprimé définitivement.`, 'gold');
+    },
+    [refreshData, showToast]
   );
 
   // --- Missing config screen ---
@@ -1229,12 +1265,12 @@ export function App() {
           {isSuperAdmin && (
             <BackofficeModal
               isOpen={backofficeOpen}
-              onClose={() => setBackofficeOpen(false)}
-              onDeleted={(name) => {
-                void refreshData(true);
-                showToast(`Khatm « ${name} » supprimé définitivement.`, 'gold');
-              }}
-              onError={(msg) => showToast(msg, 'error')}
+              onClose={handleCloseBackoffice}
+              onDeleted={handleBackofficeDeleted}
+              onError={handleBackofficeError}
+              canEnablePush={pushSupported && !pushSubscribed}
+              pushBusy={pushBusy}
+              onEnablePush={() => void handleTogglePushSubscription()}
             />
           )}
         </Suspense>
@@ -1538,7 +1574,6 @@ export function App() {
                 onOpenClaimModal={() => setClaimModal({ open: true, readerId: currentUser.id })}
                 onUpdateUser={(uid, patch) => void handleUpdateUser(uid, patch)}
                 onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
-                onGenerateResetCode={(u) => void handleGenerateResetCode(u)}
                 onRemoveMember={(u) => void handleRemoveMember(u)}
               />
             )}
@@ -1565,7 +1600,7 @@ export function App() {
                 onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
                 onCopyText={handleCopyText}
                 onTestBrowserNotification={() => void handleTestBrowserNotification()}
-                cronRuns={cronRuns}
+                cronRuns={cronRuns.filter((run) => run.communityId === activeCommunity.id)}
                 autoRunBusy={autoRunBusy}
                 onTriggerAutoReminders={() => void handleTriggerAutoReminders()}
                 pushSupported={pushSupported}
@@ -1610,7 +1645,12 @@ export function App() {
         <JuzDetailDrawer
           key={`drawer-${selectedAssignment?.juzNumber ?? 'closed'}-${selectedAssignment?.completed ? '1' : '0'}-${selectedAssignment?.halfDone ? 'h' : '0'}`}
           assignment={selectedAssignment}
-          users={communityMembers}
+          users={
+            selectedAssignment?.userId &&
+            !communityMembers.some((u) => u.id === selectedAssignment.userId)
+              ? [...communityMembers, formerMember(selectedAssignment.userId)]
+              : communityMembers
+          }
           currentUserId={currentUser.id}
           isAdmin={currentUserIsAdmin}
           communityName={activeCommunity.name}
@@ -1700,79 +1740,6 @@ export function App() {
           onInstallPwa={() => void handleInstallPwa()}
         />
       </Suspense>
-
-      {resetCodeModal && (
-        <div
-          className="backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reset-code-title"
-          onClick={() => setResetCodeModal(null)}
-        >
-          <div className="modal-panel" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div>
-                <h2 id="reset-code-title" className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <KeyRound size={18} color="var(--emerald)" />
-                  <span>Code de réinitialisation</span>
-                </h2>
-                <p className="modal-sub">Pour {resetCodeModal.targetName} · valable 15 min</p>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setResetCodeModal(null)}
-                aria-label="Fermer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div
-              className="tabular"
-              style={{
-                textAlign: 'center',
-                fontSize: '2rem',
-                fontWeight: 800,
-                letterSpacing: '0.22em',
-                padding: '18px 12px',
-                borderRadius: 14,
-                background: 'var(--emerald-soft)',
-                color: 'var(--emerald)',
-                marginBottom: 14,
-              }}
-            >
-              {resetCodeModal.code}
-            </div>
-            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 16 }}>
-              Envoie ce code à {resetCodeModal.targetName} sur WhatsApp. Il lui suffit de cliquer sur « Mot de passe oublié ? (code Admin) » sur l’écran de connexion.
-            </p>
-            <div className="closing-share-actions">
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={() => handleCopyText(resetCodeModal.code, 'Code copié.')}
-              >
-                <Copy size={14} />
-                <span>Copier le code</span>
-              </button>
-              {resetCodeModal.targetPhone && (
-                <a
-                  href={buildWhatsAppUrl(
-                    resetCodeModal.targetPhone,
-                    `Salam ${resetCodeModal.targetName}, voici ton code temporaire Al-Kamil pour changer ton mot de passe (valable 15 min) : ${resetCodeModal.code}\nSur l'écran de connexion : https://al-kamil-mocha.vercel.app`
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-whatsapp btn-sm"
-                >
-                  <MessageCircle size={14} />
-                  <span>Envoyer sur WhatsApp</span>
-                </a>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {toasts.length > 0 && (
         <div className="toast-container" aria-live="polite">

@@ -13,6 +13,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
+import { ChangePasswordForm } from './ChangePasswordForm';
 import { COUNTRY_CODES, isValidE164, normalizePhone, splitDialCode } from '../utils/phone';
 
 interface SettingsModalProps {
@@ -405,6 +406,8 @@ export function SettingsModal({
             </form>
           )}
         </div>
+
+        <ChangePasswordForm />
 
         {pushSupported && (
           <div className="setting-row" style={{ marginTop: 8 }}>

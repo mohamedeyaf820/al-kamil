@@ -17,6 +17,13 @@ function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   });
 }
 
+async function sha256Hex(input: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { status: 200, headers: corsHeaders });
@@ -30,6 +37,11 @@ Deno.serve(async (req: Request) => {
     payload = await req.json();
   } catch {
     return jsonResponse({ error: "Requête JSON invalide." }, 400);
+  }
+
+  // Honeypot : un champ invisible que seuls les robots remplissent.
+  if (typeof payload.website === "string" && payload.website.trim() !== "") {
+    return jsonResponse({ error: "Requête bloquée." }, 400);
   }
 
   const cleanName = typeof payload.fullName === "string" ? payload.fullName.trim() : "";
@@ -49,9 +61,9 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  if (password.length < 6 || password.length > 128) {
+  if (password.length < 8 || password.length > 128) {
     return jsonResponse(
-      { error: "Le mot de passe doit contenir entre 6 et 128 caractères." },
+      { error: "Le mot de passe doit contenir entre 8 et 128 caractères." },
       400
     );
   }
@@ -72,6 +84,24 @@ Deno.serve(async (req: Request) => {
       persistSession: false,
     },
   });
+
+  // Limite : 5 tentatives par heure, par appareil et par numéro.
+  const rawIp = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "unknown")
+    .split(",")[0]
+    .trim();
+  const ipHash = await sha256Hex(rawIp);
+  const since = new Date(Date.now() - 3600000).toISOString();
+  for (const [column, value] of [["ip_hash", ipHash], ["phone", cleanPhone]]) {
+    const { count } = await supabaseAdmin
+      .from("kamil_signup_attempts")
+      .select("id", { count: "exact", head: true })
+      .eq(column, value)
+      .gt("created_at", since);
+    if ((count ?? 0) >= 5) {
+      return jsonResponse({ error: "Trop de tentatives. Réessaie dans 1 heure." }, 429);
+    }
+  }
+  await supabaseAdmin.from("kamil_signup_attempts").insert({ ip_hash: ipHash, phone: cleanPhone });
 
   // Check if phone number is already registered in kamil_profiles
   const { data: existingProfile, error: checkErr } = await supabaseAdmin

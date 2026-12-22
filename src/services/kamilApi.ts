@@ -667,6 +667,36 @@ export interface SuperAdminCommunityRow {
   creatorName: string;
   membersCount: number;
   completedCount: number;
+  // Absents tant que la migration 20261223 n'est pas appliquée
+  endDate?: string;
+  assignedCount?: number;
+  lastActivityAt?: string;
+  creatorPhone?: string;
+}
+
+export interface SuperAdminAuditEntry {
+  action: string;
+  label: string;
+  at: string;
+}
+
+export interface SuperAdminMember {
+  userId: string;
+  name: string;
+  role: 'admin' | 'guest';
+  assignedCount: number;
+  completedCount: number;
+}
+
+export interface SuperAdminUser {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastSignInAt: string | null;
+  khatmCount: number;
+  adminCount: number;
+  hasPush: boolean;
+  isSuperAdmin?: boolean;
 }
 
 export interface SuperAdminOverview {
@@ -674,6 +704,9 @@ export interface SuperAdminOverview {
   totalCommunities: number;
   totalPushSubscriptions: number;
   communities: SuperAdminCommunityRow[];
+  lastCronAt?: string | null;
+  isPrimary?: boolean;
+  audit?: SuperAdminAuditEntry[];
 }
 
 export async function apiIsSuperAdmin(): Promise<boolean> {
@@ -686,6 +719,55 @@ export async function apiFetchSuperAdminOverview(): Promise<SuperAdminOverview> 
   const { data, error } = await supabase.rpc('kamil_superadmin_overview');
   if (error) throw error;
   return data as SuperAdminOverview;
+}
+
+export async function apiSuperAdminMembers(communityId: string): Promise<SuperAdminMember[]> {
+  const { data, error } = await supabase.rpc('kamil_superadmin_members', {
+    p_community_id: communityId,
+  });
+  if (error) throw error;
+  return data as SuperAdminMember[];
+}
+
+export async function apiSuperAdminUsers(): Promise<SuperAdminUser[]> {
+  const { data, error } = await supabase.rpc('kamil_superadmin_users');
+  if (error) throw error;
+  return data as SuperAdminUser[];
+}
+
+export interface SuperAdminResetRequest {
+  userId: string;
+  name: string;
+  phone: string;
+  createdAt: string;
+}
+
+export async function apiSuperAdminResetRequests(): Promise<SuperAdminResetRequest[]> {
+  const { data, error } = await supabase.rpc('kamil_superadmin_reset_requests');
+  if (error) throw error;
+  return data as SuperAdminResetRequest[];
+}
+
+export interface ResetCodeResult {
+  code: string;
+  targetName: string;
+  targetPhone?: string;
+}
+
+export async function apiSuperAdminResetCode(targetUserId: string): Promise<ResetCodeResult> {
+  const { data, error } = await supabase.rpc('kamil_superadmin_reset_code', {
+    p_target_user_id: targetUserId,
+  });
+  if (error) throw error;
+  return data as ResetCodeResult;
+}
+
+export async function apiSuperAdminSetBackup(targetUserId: string, grant: boolean): Promise<void> {
+  const { error } = await supabase.rpc('kamil_superadmin_set_backup', {
+    p_target_user_id: targetUserId,
+    p_grant: grant,
+  });
+  if (error) throw error;
 }
 
 export async function apiSuperAdminDeleteCommunity(communityId: string): Promise<void> {
@@ -707,13 +789,6 @@ export async function apiRemoveMember(
   return (data as number) ?? 0;
 }
 
-export interface ResetCodeResult {
-  code: string;
-  expiresAt: string;
-  targetName: string;
-  targetPhone: string;
-}
-
 export async function apiSetMemberMute(
   communityId: string,
   userId: string,
@@ -725,16 +800,4 @@ export async function apiSetMemberMute(
     .eq('community_id', communityId)
     .eq('user_id', userId);
   if (error) throw error;
-}
-
-export async function apiGenerateResetCode(
-  communityId: string,
-  targetUserId: string
-): Promise<ResetCodeResult> {
-  const { data, error } = await supabase.rpc('kamil_admin_generate_reset_code', {
-    p_community_id: communityId,
-    p_target_user_id: targetUserId,
-  });
-  if (error) throw error;
-  return data as ResetCodeResult;
 }

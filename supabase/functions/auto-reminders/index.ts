@@ -1,351 +1,260 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import webpush from "npm:web-push@3.6.7";
+import { initPush, sendPush, sendWA } from "./channels.ts";
 
-const CORS_HEADERS = {
+const H = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json",
 };
-
+const J = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: H });
 const APP_URL = "https://al-kamil-mocha.vercel.app";
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: CORS_HEADERS });
-}
-
-function addDaysIso(weekId: string, days: number): string {
-  const d = new Date(`${weekId}T00:00:00Z`);
+function addDays(dateId: string, days: number): string {
+  const d = new Date(`${dateId}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 
-async function sendWhatsAppMessage(
-  phone: string,
-  text: string,
-  isReleaseQuestion: boolean,
-  token: string | undefined,
-  phoneNumberId: string | undefined
-): Promise<boolean> {
-  if (!token || !phoneNumberId) return false;
-  const to = phone.replace(/[^0-9]/g, "");
-  if (to.length < 8) return false;
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { status: 200, headers: H });
+  if (req.method !== "POST") return J({ error: "Method not allowed" }, 405);
 
-  const payload = isReleaseQuestion
-    ? {
-        messaging_product: "whatsapp",
-        to,
-        type: "interactive",
-        interactive: {
-          type: "button",
-          body: { text },
-          action: {
-            buttons: [
-              { type: "reply", reply: { id: "confirm_juz", title: "Je confirme" } },
-              { type: "reply", reply: { id: "release_juz", title: "Liberer mon juz" } },
-            ],
-          },
-        },
-      }
-    : {
-        messaging_product: "whatsapp",
-        to,
-        type: "text",
-        text: { preview_url: false, body: text },
-      };
-
-  const res = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
-  });
-  return res.ok;
-}
-
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { status: 200, headers: CORS_HEADERS });
-  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!supabaseUrl || !serviceRoleKey) {
-    return json({ error: "Missing Supabase server config" }, 500);
-  }
-
-  const sb = createClient(supabaseUrl, serviceRoleKey, {
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  const body = (await req.json().catch(() => ({}))) as {
-    communityId?: string;
-    force?: boolean;
-  };
+  const body = await req.json().catch(() => ({}));
   const force = Boolean(body.force);
-  const targetCommunityId = typeof body.communityId === "string" ? body.communityId : null;
+  const cid = typeof body.communityId === "string" ? body.communityId : null;
 
-  // Read automation secrets from locked-down internal table
   const { data: secretRows } = await sb
     .from("kamil_automation_secrets")
-    .select("key, value")
+    .select("key,value")
     .in("key", ["cron_secret", "vapid_public_key", "vapid_private_key"]);
+  const secrets = new Map<string, string>();
+  for (const r of secretRows ?? []) secrets.set(r.key, r.value);
 
-  const secretMap = new Map<string, string>();
-  for (const row of secretRows ?? []) secretMap.set(row.key, row.value);
-
-  const cronHeader = req.headers.get("x-cron-secret") ?? "";
-  const isCronAuth = Boolean(cronHeader) && cronHeader === secretMap.get("cron_secret");
-
-  if (!isCronAuth) {
-    const authHeader = req.headers.get("authorization") ?? "";
-    const jwt = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
-    if (!jwt || !targetCommunityId) return json({ error: "Unauthorized" }, 401);
+  const cronHeader = req.headers.get("x-cron-secret");
+  const cronOk = Boolean(cronHeader) && cronHeader === secrets.get("cron_secret");
+  if (!cronOk) {
+    const auth = req.headers.get("authorization") ?? "";
+    const jwt = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
+    if (!jwt || !cid) return J({ error: "Unauthorized" }, 401);
     const { data: userData, error: userErr } = await sb.auth.getUser(jwt);
-    if (userErr || !userData.user) return json({ error: "Unauthorized" }, 401);
-    const { data: member } = await sb
+    if (userErr || !userData.user) return J({ error: "Unauthorized" }, 401);
+    const { data: membership } = await sb
       .from("kamil_members")
       .select("role")
-      .eq("community_id", targetCommunityId)
+      .eq("community_id", cid)
       .eq("user_id", userData.user.id)
       .maybeSingle();
-    if (!member || member.role !== "admin") return json({ error: "Forbidden" }, 403);
+    if (!membership || membership.role !== "admin") return J({ error: "Forbidden" }, 403);
   }
 
-  const vapidPub = secretMap.get("vapid_public_key") ?? "";
-  const vapidPriv = secretMap.get("vapid_private_key") ?? "";
-  const pushReady = Boolean(vapidPub && vapidPriv);
-  if (pushReady) {
-    webpush.setVapidDetails("mailto:contact@alkamil.app", vapidPub, vapidPriv);
-  }
-
+  const pushOk = initPush(secrets.get("vapid_public_key") ?? "", secrets.get("vapid_private_key") ?? "");
   const waToken = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
   const waPhoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
-  const whatsappConfigured = Boolean(waToken && waPhoneId);
+  const waOk = Boolean(waToken && waPhoneId);
 
   const now = new Date();
-  const todayIso = now.toISOString().slice(0, 10);
-  const currentHour = now.getUTCHours();
-  const dayOfWeek = now.getUTCDay();
+  const today = now.toISOString().slice(0, 10);
+  const hour = now.getUTCHours();
+  const dow = now.getUTCDay();
 
-  let commQuery = sb.from("kamil_communities").select("*");
-  if (targetCommunityId) commQuery = commQuery.eq("id", targetCommunityId);
-  const { data: communities } = await commQuery;
+  let query = sb.from("kamil_communities").select("*");
+  if (cid) query = query.eq("id", cid);
+  const { data: communities, error: commErr } = await query;
+  if (commErr) return J({ error: commErr.message }, 500);
 
-  const results: Array<Record<string, unknown>> = [];
+  const results: unknown[] = [];
 
   for (const c of communities ?? []) {
-    if (!c.reminders_enabled && !force) continue;
-    if (!force && Number(c.reminder_hour ?? 9) !== currentHour) continue;
-
-    const durationDays = Number(c.duration_days ?? 7);
-    const closingDateIso = addDaysIso(c.current_week_id, Math.max(0, durationDays - 1));
+    const closeIso = addDays(c.current_week_id, Math.max(0, Number(c.duration_days ?? 7) - 1));
     const reminderDays: number[] = Array.isArray(c.reminder_days) ? c.reminder_days : [];
-    const remindAllDays: number[] = Array.isArray(c.remind_all_days) ? c.remind_all_days : [];
+    const allDays: number[] = Array.isArray(c.remind_all_days) ? c.remind_all_days : [];
     const releaseDay = c.release_suggestion_day === null ? null : Number(c.release_suggestion_day);
+    const commHour = Number(c.reminder_hour ?? 9);
+
+    // Toutes les conditions (jour, heure, fin de cycle) sont vérifiées dans la RPC.
+    if (c.auto_release_enabled) {
+      const { data: released, error: relErr } = await sb.rpc("kamil_auto_release", { p_community_id: c.id });
+      if (relErr) console.error("auto_release", c.id, relErr.message);
+      else if (Number(released) > 0) results.push({ communityId: c.id, mode: "auto_release", released });
+    }
+
+    if (!c.reminders_enabled && !force) continue;
 
     const { data: members } = await sb
       .from("kamil_members")
-      .select("user_id")
+      .select("user_id,reminders_muted")
       .eq("community_id", c.id);
-    const memberIds = (members ?? []).map((m) => m.user_id as string);
+    const memberIds = (members ?? []).map((m) => String(m.user_id));
     if (memberIds.length === 0) continue;
+    const communityMute = new Map<string, boolean>();
+    for (const m of members ?? []) communityMute.set(String(m.user_id), Boolean(m.reminders_muted));
 
     const { data: profiles } = await sb
       .from("kamil_profiles")
-      .select("id, name, phone, reminders_muted, push_opt_in")
+      .select("id,name,phone,reminders_muted,preferred_reminder_hour,push_opt_in")
       .in("id", memberIds);
-
     const { data: assignments } = await sb
       .from("kamil_juz_assignments")
-      .select("juz_number, user_id, completed, friday_confirmed, released_for_help")
+      .select("juz_number,user_id,completed,friday_confirmed,released_for_help")
       .eq("community_id", c.id);
-
-    const { data: pushSubs } = await sb
+    const { data: subs } = await sb
       .from("kamil_push_subscriptions")
-      .select("id, user_id, endpoint, p256dh, auth")
+      .select("id,user_id,endpoint,p256dh,auth")
       .in("user_id", memberIds);
 
-    const byUser = new Map<string, Array<{ juz_number: number; completed: boolean; friday_confirmed: boolean | null }>>();
+    const byUser = new Map<string, { juz: number; done: boolean; confirmed: boolean | null }[]>();
     const releasedJuz: number[] = [];
-    let completedTotal = 0;
-
+    let doneCount = 0;
     for (const a of assignments ?? []) {
-      if (a.completed) completedTotal += 1;
+      if (a.completed) doneCount += 1;
       if (!a.user_id && a.released_for_help) releasedJuz.push(a.juz_number);
       if (a.user_id) {
         const list = byUser.get(a.user_id) ?? [];
-        list.push(a);
+        list.push({ juz: a.juz_number, done: Boolean(a.completed), confirmed: a.friday_confirmed });
         byUser.set(a.user_id, list);
       }
     }
+    releasedJuz.sort((a, b) => a - b);
 
+    // Le bilan part uniquement le jour de clôture ; rien d'automatique après l'échéance.
     const modes: string[] = [];
-    if (todayIso >= closingDateIso) {
-      modes.push("closing_summary");
-    } else if (releaseDay === dayOfWeek) {
+    if (today === closeIso) modes.push("closing_summary");
+    else if (today > closeIso) {
+      if (force) modes.push("pending");
+    } else if (releaseDay === dow) {
       modes.push("release_suggestion");
       if (releasedJuz.length > 0) modes.push("available_juz");
-    } else if (remindAllDays.includes(dayOfWeek)) {
-      modes.push("all");
-    } else if (reminderDays.includes(dayOfWeek)) {
-      modes.push("pending");
-    } else if (force) {
-      modes.push("pending");
-    }
+    } else if (allDays.includes(dow)) modes.push("all");
+    else if (reminderDays.includes(dow) || force) modes.push("pending");
+
+    const thanked = (profiles ?? [])
+      .filter((p) => (byUser.get(p.id) ?? []).some((x) => x.done))
+      .map((p) => String(p.name));
 
     for (const mode of modes) {
-      if (!force) {
-        const { data: existingRun } = await sb
-          .from("kamil_cron_runs")
-          .select("id")
-          .eq("community_id", c.id)
-          .eq("week_id", c.current_week_id)
-          .eq("run_date", todayIso)
-          .eq("mode", mode)
-          .maybeSingle();
-        if (existingRun) continue;
-      }
-
-      let inAppSent = 0;
-      let pushSent = 0;
-      let whatsappSent = 0;
-
-      const notifRows: Array<Record<string, unknown>> = [];
-      const recipientMessages: Array<{
-        userId: string;
-        phone: string;
-        pushOptIn: boolean;
-        title: string;
-        body: string;
-        waText: string;
-        isRelease: boolean;
-      }> = [];
-
-      const thankedNames = (profiles ?? [])
-        .filter((p) => (byUser.get(p.id) ?? []).some((x) => x.completed))
-        .map((p) => p.name as string);
+      let inApp = 0;
+      let pushed = 0;
+      let wa = 0;
+      const notifications: Record<string, unknown>[] = [];
+      const recipients: { uid: string; phone: string; pushOptIn: boolean; title: string; body: string }[] = [];
 
       for (const p of profiles ?? []) {
-        if (p.reminders_muted && mode !== "closing_summary" && mode !== "available_juz") continue;
-        const userJuz = byUser.get(p.id) ?? [];
-        const pending = userJuz.filter((j) => !j.completed).map((j) => j.juz_number).sort((a, b) => a - b);
-        const unconfirmed = userJuz
-          .filter((j) => !j.completed && j.friday_confirmed !== true)
-          .map((j) => j.juz_number)
+        const targetHour = p.preferred_reminder_hour ?? commHour;
+        if (!force && Number(targetHour) !== hour) continue;
+
+        const muted = Boolean(p.reminders_muted) || Boolean(communityMute.get(p.id));
+        if (muted && mode !== "closing_summary" && mode !== "available_juz") continue;
+
+        const mine = byUser.get(p.id) ?? [];
+        const pending = mine.filter((x) => !x.done).map((x) => x.juz).sort((a, b) => a - b);
+        const unconfirmed = mine
+          .filter((x) => !x.done && x.confirmed !== true)
+          .map((x) => x.juz)
           .sort((a, b) => a - b);
 
         let title = "";
-        let msg = "";
+        let text = "";
         let type = "reminder";
-        let juzNum: number | null = pending[0] ?? null;
+        let juz: number | null = pending[0] ?? null;
 
         if (mode === "closing_summary") {
           type = "round_closed";
-          title = `Bilan de cloture - ${c.name}`;
-          msg = `${completedTotal}/30 juz valides pour ce tour #${c.round_number}. Merci a ${
-            thankedNames.length ? thankedNames.join(", ") : "tous les lecteurs"
+          title = `Bilan de clôture - ${c.name}`;
+          text = `${doneCount}/30 juz validés pour le tour #${c.round_number}. Merci à ${
+            thanked.length ? thanked.join(", ") : "tous les lecteurs"
           }.`;
-          juzNum = null;
+          juz = null;
         } else if (mode === "release_suggestion") {
           if (unconfirmed.length === 0) continue;
           type = "release_suggestion";
-          title = `Peux-tu terminer ton juz avant cloture ?`;
-          msg = `Juz ${unconfirmed.join(", ")} (${c.name}) : confirme ta lecture ou libere-le pour les volontaires.`;
-          juzNum = unconfirmed[0] ?? null;
+          title = "Peux-tu terminer ton juz ?";
+          text = `Juz ${unconfirmed.join(", ")} (${c.name}) : confirme ta lecture ou libère-le pour les volontaires.`;
+          juz = unconfirmed[0] ?? null;
         } else if (mode === "available_juz") {
-          if (pending.length > 0 || releasedJuz.length === 0) continue;
+          if (pending.length > 0) continue;
           type = "juz_available";
           title = `Entraide : ${releasedJuz.length} juz disponible(s)`;
-          msg = `Juz ${releasedJuz.sort((a, b) => a - b).join(", ")} libre(s) dans ${c.name}. Veux-tu aider le groupe ?`;
-          juzNum = releasedJuz[0] ?? null;
+          text = `Juz ${releasedJuz.join(", ")} libre(s) dans ${c.name}.`;
+          juz = releasedJuz[0] ?? null;
         } else if (mode === "all") {
           title = `Rappel de lecture - ${c.name}`;
-          msg =
-            pending.length > 0
-              ? `N'oublie pas de lire et valider : Juz ${pending.join(", ")}.`
-              : `Merci pour ta participation a ${c.name}.`;
+          text = pending.length > 0
+            ? `N'oublie pas de valider : Juz ${pending.join(", ")}.`
+            : `Merci pour ta lecture dans ${c.name}.`;
         } else {
           if (pending.length === 0) continue;
           title = `Rappel : Juz ${pending.join(", ")}`;
-          msg = `${c.name} : il te reste Juz ${pending.join(", ")} a valider avant le ${closingDateIso}.`;
+          text = `${c.name} : il te reste Juz ${pending.join(", ")} avant le ${closeIso}.`;
         }
 
-        notifRows.push({
+        notifications.push({
           community_id: c.id,
           user_id: p.id,
           type,
-          title,
-          body: msg,
-          juz_number: juzNum,
+          title: title.slice(0, 140),
+          body: text.slice(0, 500),
+          juz_number: juz,
         });
-
-        recipientMessages.push({
-          userId: p.id,
+        recipients.push({
+          uid: p.id,
           phone: String(p.phone ?? ""),
           pushOptIn: p.push_opt_in !== false,
           title,
-          body: msg,
-          waText: `${title}\n${msg}\n${APP_URL}`,
-          isRelease: mode === "release_suggestion",
+          body: text,
         });
       }
 
-      if (notifRows.length > 0) {
-        const { error: insErr } = await sb.from("kamil_notifications").insert(notifRows);
-        if (!insErr) inAppSent = notifRows.length;
-      }
+      if (notifications.length === 0) continue;
 
-      for (const r of recipientMessages) {
-        if (pushReady && r.pushOptIn && c.push_reminders_enabled !== false) {
-          const userSubs = (pushSubs ?? []).filter((s) => s.user_id === r.userId);
-          for (const sub of userSubs) {
-            try {
-              await webpush.sendNotification(
-                { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-                JSON.stringify({ title: r.title, body: r.body, url: APP_URL, tag: `${c.id}-${mode}` })
-              );
-              pushSent += 1;
-            } catch (err) {
-              const code = Number((err as { statusCode?: number })?.statusCode ?? 0);
-              if (code === 404 || code === 410) {
-                await sb.from("kamil_push_subscriptions").delete().eq("id", sub.id);
-              }
-            }
+      const { error: insertErr } = await sb.from("kamil_notifications").insert(notifications);
+      if (insertErr) console.error("notifications", c.id, insertErr.message);
+      else inApp = notifications.length;
+
+      for (const r of recipients) {
+        if (pushOk && r.pushOptIn && c.push_reminders_enabled !== false) {
+          for (const sub of (subs ?? []).filter((s) => s.user_id === r.uid)) {
+            const status = await sendPush(sub, { title: r.title, body: r.body, url: APP_URL, tag: `${c.id}-${mode}` });
+            if (status === "ok") pushed += 1;
+            else if (status === "gone") await sb.from("kamil_push_subscriptions").delete().eq("id", sub.id);
           }
         }
-
-        if (whatsappConfigured && r.phone) {
-          const sent = await sendWhatsAppMessage(r.phone, r.waText, r.isRelease, waToken, waPhoneId);
-          if (sent) whatsappSent += 1;
+        if (waOk && r.phone) {
+          const sent = await sendWA(r.phone, `${r.title} - ${r.body} ${APP_URL}`, mode === "release_suggestion", waToken, waPhoneId);
+          if (sent) wa += 1;
         }
       }
 
+      // Plusieurs heures personnelles le même jour : on cumule au lieu d'écraser.
+      const { data: previous } = await sb
+        .from("kamil_cron_runs")
+        .select("in_app_sent,push_sent,whatsapp_sent")
+        .eq("community_id", c.id)
+        .eq("week_id", c.current_week_id)
+        .eq("run_date", today)
+        .eq("mode", mode)
+        .maybeSingle();
       await sb.from("kamil_cron_runs").upsert(
         {
           community_id: c.id,
           week_id: c.current_week_id,
-          run_date: todayIso,
+          run_date: today,
           mode,
-          in_app_sent: inAppSent,
-          push_sent: pushSent,
-          whatsapp_sent: whatsappSent,
+          in_app_sent: inApp + (previous?.in_app_sent ?? 0),
+          push_sent: pushed + (previous?.push_sent ?? 0),
+          whatsapp_sent: wa + (previous?.whatsapp_sent ?? 0),
         },
         { onConflict: "community_id,week_id,run_date,mode" }
       );
 
-      results.push({
-        communityId: c.id,
-        communityName: c.name,
-        mode,
-        inAppSent,
-        pushSent,
-        whatsappSent,
-      });
+      results.push({ communityId: c.id, mode, inApp, pushed, wa });
     }
   }
 
-  return json({ ok: true, whatsappConfigured, pushReady, results }, 200);
+  return J({ ok: true, whatsappConfigured: waOk, pushReady: pushOk, results });
 });

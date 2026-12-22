@@ -26,7 +26,7 @@ interface CommunitiesHubProps {
   isSuperAdmin?: boolean;
   onOpenBackoffice?: () => void;
   onSelectCommunity: (communityId: string) => void;
-  onCreateCommunity: (payload: CommunityRulesPayload) => Promise<void>;
+  onCreateCommunity: (payload: CommunityRulesPayload) => Promise<boolean>;
   onJoinByCode: (code: string) => Promise<string | null>;
   onSwitchUser: () => void;
   onCopyCode: (code: string) => void;

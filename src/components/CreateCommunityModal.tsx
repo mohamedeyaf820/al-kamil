@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, ChevronDown, ChevronUp, Mail, Smartphone, X } from 'lucide-react';
+import { Bell, ChevronDown, ChevronUp, Smartphone, X } from 'lucide-react';
 import type { CommunityRulesPayload } from '../types/kamil';
 import {
   DAY_NAMES_FULL,
@@ -12,7 +12,7 @@ import {
 interface CreateCommunityModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreate: (payload: CommunityRulesPayload) => Promise<void>;
+  onCreate: (payload: CommunityRulesPayload) => Promise<boolean>;
 }
 
 const SMART_DEFAULTS: Record<
@@ -39,7 +39,6 @@ export function CreateCommunityModal({
   const [remindAllDays, setRemindAllDays] = useState<number[]>([]);
   const [releaseSuggestionDay, setReleaseSuggestionDay] = useState<number | null>(5); // Ven
   const [reminderHour, setReminderHour] = useState(9);
-  const [emailEnabled, setEmailEnabled] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -102,7 +101,7 @@ export function CreateCommunityModal({
 
     setBusy(true);
     setError('');
-    await onCreate({
+    const created = await onCreate({
       name: name.trim(),
       description: description.trim(),
       durationDays,
@@ -111,10 +110,11 @@ export function CreateCommunityModal({
       remindAllDays,
       releaseSuggestionDay,
       reminderHour,
-      emailRemindersEnabled: emailEnabled,
+      emailRemindersEnabled: false,
       pushRemindersEnabled: pushEnabled,
     });
     setBusy(false);
+    if (!created) return;
     setName('');
     setDescription('');
     setShowAdvanced(false);
@@ -364,16 +364,7 @@ export function CreateCommunityModal({
                     onChange={(e) => setPushEnabled(e.target.checked)}
                   />
                   <Smartphone size={15} color="var(--emerald)" />
-                  <span>Notifications in-app</span>
-                </label>
-                <label className="channel-check">
-                  <input
-                    type="checkbox"
-                    checked={emailEnabled}
-                    onChange={(e) => setEmailEnabled(e.target.checked)}
-                  />
-                  <Mail size={15} color="var(--emerald)" />
-                  <span>Rappels par email</span>
+                  <span>Notifications push</span>
                 </label>
               </div>
             </div>
