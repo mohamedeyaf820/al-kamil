@@ -7,6 +7,9 @@ import { CycleBanner } from './components/CycleBanner';
 import { HeaderBar } from './components/HeaderBar';
 import { JuzBoard } from './components/JuzBoard';
 
+const BackofficeModal = lazy(() =>
+  import('./components/BackofficeModal').then((m) => ({ default: m.BackofficeModal }))
+);
 const ClaimJuzModal = lazy(() =>
   import('./components/ClaimJuzModal').then((m) => ({ default: m.ClaimJuzModal }))
 );
@@ -43,6 +46,7 @@ import {
   apiFetchCronRuns,
   apiGenerateResetCode,
   apiGetVapidPublicKey,
+  apiIsSuperAdmin,
   apiJoinByCode,
   apiLogReminder,
   apiMarkAllNotificationsRead,
@@ -166,6 +170,8 @@ export function App() {
   const [installPromptEvent, setInstallPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [cronRuns, setCronRuns] = useState<CronRunEntry[]>([]);
   const [autoRunBusy, setAutoRunBusy] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [backofficeOpen, setBackofficeOpen] = useState(false);
   const [resetCodeModal, setResetCodeModal] = useState<ResetCodeResult | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
 
@@ -339,6 +345,22 @@ export function App() {
         showToast(extractErrorMessage(err), 'error');
       });
   }, [session, refreshData, showToast]);
+
+  // Check if current user is the global Super-Admin
+  useEffect(() => {
+    if (!session?.user) return;
+    let active = true;
+    apiIsSuperAdmin()
+      .then((ok) => {
+        if (active) setIsSuperAdmin(ok);
+      })
+      .catch(() => {
+        if (active) setIsSuperAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   // Load recent automatic cron runs for the active community
   useEffect(() => {
@@ -1185,6 +1207,8 @@ export function App() {
           communities={communities}
           unreadNotifCount={unreadNotifCount}
           onOpenNotifications={() => setNotifDrawerOpen(true)}
+          isSuperAdmin={isSuperAdmin}
+          onOpenBackoffice={() => setBackofficeOpen(true)}
           onSelectCommunity={handleSelectCommunity}
           onCreateCommunity={handleCreateCommunity}
           onJoinByCode={handleJoinByCode}
@@ -1202,6 +1226,17 @@ export function App() {
             onQuickValidateJuz={(cid, jn, nid) => void handleQuickValidateFromNotif(cid, jn, nid)}
             pendingMineByKey={pendingMineByKey}
           />
+          {isSuperAdmin && (
+            <BackofficeModal
+              isOpen={backofficeOpen}
+              onClose={() => setBackofficeOpen(false)}
+              onDeleted={(name) => {
+                void refreshData(true);
+                showToast(`Khatm « ${name} » supprimé définitivement.`, 'gold');
+              }}
+              onError={(msg) => showToast(msg, 'error')}
+            />
+          )}
         </Suspense>
         {toasts.length > 0 && (
           <div className="toast-container" aria-live="polite">

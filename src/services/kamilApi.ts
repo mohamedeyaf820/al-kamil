@@ -657,6 +657,44 @@ export async function apiSetCustomCode(
   return data as string;
 }
 
+export interface SuperAdminCommunityRow {
+  id: string;
+  name: string;
+  code: string;
+  roundNumber: number;
+  durationDays: number;
+  createdAt: string;
+  creatorName: string;
+  membersCount: number;
+  completedCount: number;
+}
+
+export interface SuperAdminOverview {
+  totalUsers: number;
+  totalCommunities: number;
+  totalPushSubscriptions: number;
+  communities: SuperAdminCommunityRow[];
+}
+
+export async function apiIsSuperAdmin(): Promise<boolean> {
+  const { data, error } = await supabase.rpc('kamil_is_super_admin');
+  if (error) return false;
+  return Boolean(data);
+}
+
+export async function apiFetchSuperAdminOverview(): Promise<SuperAdminOverview> {
+  const { data, error } = await supabase.rpc('kamil_superadmin_overview');
+  if (error) throw error;
+  return data as SuperAdminOverview;
+}
+
+export async function apiSuperAdminDeleteCommunity(communityId: string): Promise<void> {
+  const { error } = await supabase.rpc('kamil_superadmin_delete_community', {
+    p_community_id: communityId,
+  });
+  if (error) throw error;
+}
+
 export async function apiRemoveMember(
   communityId: string,
   targetUserId: string

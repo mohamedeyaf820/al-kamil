@@ -23,6 +23,8 @@ interface CommunitiesHubProps {
   communities: Community[];
   unreadNotifCount: number;
   onOpenNotifications: () => void;
+  isSuperAdmin?: boolean;
+  onOpenBackoffice?: () => void;
   onSelectCommunity: (communityId: string) => void;
   onCreateCommunity: (payload: CommunityRulesPayload) => Promise<void>;
   onJoinByCode: (code: string) => Promise<string | null>;
@@ -41,6 +43,8 @@ export function CommunitiesHub({
   communities,
   unreadNotifCount,
   onOpenNotifications,
+  isSuperAdmin = false,
+  onOpenBackoffice,
   onSelectCommunity,
   onCreateCommunity,
   onJoinByCode,
@@ -103,6 +107,18 @@ export function CommunitiesHub({
           </div>
 
           <div className="header-actions">
+            {isSuperAdmin && onOpenBackoffice && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={onOpenBackoffice}
+                title="Back-office Super-Admin"
+              >
+                <ShieldCheck size={14} />
+                <span className="hide-xs">Back-office</span>
+              </button>
+            )}
+
             <button
               type="button"
               className="icon-btn notif-bell-btn"
