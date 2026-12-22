@@ -645,9 +645,13 @@ export async function apiTriggerAutoReminders(
   return data as AutoReminderResult;
 }
 
-export async function apiRotateInviteCode(communityId: string): Promise<string> {
-  const { data, error } = await supabase.rpc('rotate_kamil_invite_code', {
+export async function apiSetCustomCode(
+  communityId: string,
+  newCode: string
+): Promise<string> {
+  const { data, error } = await supabase.rpc('set_kamil_custom_code', {
     p_community_id: communityId,
+    p_new_code: newCode,
   });
   if (error) throw error;
   return data as string;

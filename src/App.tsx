@@ -49,8 +49,8 @@ import {
   apiMarkNotificationRead,
   apiReleaseJuz,
   apiRemoveMember,
-  apiRotateInviteCode,
   apiSavePushSubscription,
+  apiSetCustomCode,
   apiSendNotifications,
   apiSetMemberMute,
   apiToggleAdminRole,
@@ -155,6 +155,14 @@ export function App() {
   const [pushSupported] = useState(() => isPushSupported());
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushPromptDismissed, setPushPromptDismissed] = useState(() => {
+    try {
+      const ts = Number(window.localStorage.getItem('al_kamil_push_prompt_dismissed_at') || 0);
+      return ts > 0 && Date.now() - ts < 7 * 24 * 3600 * 1000;
+    } catch {
+      return false;
+    }
+  });
   const [installPromptEvent, setInstallPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [cronRuns, setCronRuns] = useState<CronRunEntry[]>([]);
   const [autoRunBusy, setAutoRunBusy] = useState(false);
@@ -997,16 +1005,28 @@ export function App() {
     [activeCommunity, refreshData, showToast]
   );
 
-  const handleRotateInviteCode = useCallback(async () => {
-    if (!activeCommunity || !currentUserIsAdmin) return;
+  const handleSetCustomCode = useCallback(
+    async (newCode: string) => {
+      if (!activeCommunity || !currentUserIsAdmin) return;
+      try {
+        const savedCode = await apiSetCustomCode(activeCommunity.id, newCode);
+        await refreshData(true);
+        showToast(`Lien d’invitation mis à jour : ?join=${savedCode}`, 'gold');
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [activeCommunity, currentUserIsAdmin, refreshData, showToast]
+  );
+
+  const handleDismissPushPrompt = useCallback(() => {
+    setPushPromptDismissed(true);
     try {
-      const nextCode = await apiRotateInviteCode(activeCommunity.id);
-      await refreshData(true);
-      showToast(`Nouveau code d’invitation : ${nextCode}`, 'gold');
-    } catch (err) {
-      showToast(extractErrorMessage(err), 'error');
+      window.localStorage.setItem('al_kamil_push_prompt_dismissed_at', String(Date.now()));
+    } catch {
+      // ignore storage errors
     }
-  }, [activeCommunity, currentUserIsAdmin, refreshData, showToast]);
+  }, []);
 
   const handleRemoveMember = useCallback(
     async (target: UserProfile) => {
@@ -1252,6 +1272,34 @@ export function App() {
       <main className="main-content">
         <div className="container">
           {missingPhoneBanner}
+          {pushSupported && !pushSubscribed && !pushPromptDismissed && (
+            <div className="notice-banner" role="region" aria-label="Activer les notifications Push" style={{ marginBottom: 14 }}>
+              <div className="notice-left">
+                <BellRing size={19} style={{ flexShrink: 0 }} />
+                <div className="notice-text">
+                  <strong>Active les rappels Push pour ne pas oublier tes juz</strong>
+                  <span>Reçois une alerte directement sur ton téléphone les jours de rappel.</span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-primary btn-sm"
+                  disabled={pushBusy}
+                  onClick={() => void handleTogglePushSubscription()}
+                >
+                  {pushBusy ? 'Activation...' : 'Activer'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={handleDismissPushPrompt}
+                >
+                  Plus tard
+                </button>
+              </div>
+            </div>
+          )}
           <CycleBanner
             communityName={activeCommunity.name}
             communityCode={activeCommunity.code}
@@ -1570,7 +1618,7 @@ export function App() {
         />
 
         <SettingsModal
-          key={`settings-${settingsOpen}-${activeCommunity.name}-${currentUser.name}-${currentUser.phone}-${currentUser.contactEmail}-${currentUser.preferredReminderHour ?? 'd'}`}
+          key={`settings-${settingsOpen}-${activeCommunity.name}-${activeCommunity.code}-${currentUser.name}-${currentUser.phone}-${currentUser.contactEmail}-${currentUser.preferredReminderHour ?? 'd'}`}
           isOpen={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           communityName={activeCommunity.name}
@@ -1597,7 +1645,7 @@ export function App() {
           onCopyInviteLink={(text) =>
             handleCopyText(text, 'Lien + code d’invitation copiés.')
           }
-          onRotateCode={() => void handleRotateInviteCode()}
+          onSetCustomCode={(next) => void handleSetCustomCode(next)}
           onExportJson={() => {
             exportAppStateAsJson({
               version: 2,

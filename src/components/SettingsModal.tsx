@@ -7,7 +7,6 @@ import {
   Download,
   LogOut,
   MessageCircle,
-  RefreshCw,
   Share2,
   ShieldCheck,
   Smartphone,
@@ -37,7 +36,7 @@ interface SettingsModalProps {
   onToggleCommunityMute: (muted: boolean) => void;
   onCopyCode: () => void;
   onCopyInviteLink: (text: string) => void;
-  onRotateCode: () => void;
+  onSetCustomCode: (newCode: string) => void;
   onExportJson: () => void;
   onLogout: () => void;
   pushSupported: boolean;
@@ -64,7 +63,7 @@ export function SettingsModal({
   onToggleCommunityMute,
   onCopyCode,
   onCopyInviteLink,
-  onRotateCode,
+  onSetCustomCode,
   onExportJson,
   onLogout,
   pushSupported,
@@ -76,6 +75,8 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const parsed = splitDialCode(currentUserPhone);
   const [nameDraft, setNameDraft] = useState(communityName);
+  const [codeDraft, setCodeDraft] = useState(communityCode);
+  const [codeError, setCodeError] = useState('');
   const [myName, setMyName] = useState(currentUserName);
   const [dialCode, setDialCode] = useState(parsed.dialCode);
   const [myPhoneLocal, setMyPhoneLocal] = useState(parsed.local);
@@ -364,18 +365,45 @@ export function SettingsModal({
                 <span>Autres…</span>
               </button>
             )}
-            {isAdmin && (
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                title="Générer un nouveau code d'invitation"
-                onClick={onRotateCode}
-              >
-                <RefreshCw size={14} />
-                <span>Régénérer</span>
-              </button>
-            )}
           </div>
+
+          {isAdmin && (
+            <form
+              style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--surface-subtle)' }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                setCodeError('');
+                const clean = codeDraft.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+                if (clean.length < 3 || clean.length > 24) {
+                  setCodeError('Entre 3 et 24 caractères (lettres, chiffres ou tirets).');
+                  return;
+                }
+                onSetCustomCode(clean);
+              }}
+            >
+              <label htmlFor="custom-code-input" className="form-label" style={{ fontSize: '0.78rem', marginBottom: 6, display: 'block' }}>
+                Code / lien personnalisé (Admin · fixe)
+              </label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  id="custom-code-input"
+                  type="text"
+                  className="input tabular"
+                  placeholder="Ex : SPACEQURAN"
+                  maxLength={24}
+                  value={codeDraft}
+                  onChange={(e) => {
+                    setCodeDraft(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''));
+                    setCodeError('');
+                  }}
+                />
+                <button type="submit" className="btn-primary btn-sm">
+                  Enregistrer
+                </button>
+              </div>
+              {codeError && <p className="form-error" style={{ marginTop: 6, marginBottom: 0 }}>{codeError}</p>}
+            </form>
+          )}
         </div>
 
         {pushSupported && (
