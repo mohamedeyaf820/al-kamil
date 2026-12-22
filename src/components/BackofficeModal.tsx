@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BellRing, BookOpen, Shield, Trash2, Users, X } from 'lucide-react';
 import {
   apiFetchSuperAdminOverview,
@@ -23,27 +23,30 @@ export function BackofficeModal({
   const [loading, setLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetchSuperAdminOverview();
-      setData(res);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Erreur de chargement du back-office.');
-    } finally {
-      setLoading(false);
-    }
-  }, [onError]);
-
   useEffect(() => {
     if (!isOpen) return;
-    void load();
+    let active = true;
+    apiFetchSuperAdminOverview()
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch((err) => {
+        if (active) {
+          onError(err instanceof Error ? err.message : 'Erreur de chargement du back-office.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, load, onClose]);
+    return () => {
+      active = false;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isOpen, onClose, onError]);
 
   if (!isOpen) return null;
 
