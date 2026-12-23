@@ -50,7 +50,7 @@ export function ChangePasswordForm() {
           onChange={(e) => setPassword(e.target.value)}
         />
         <button type="submit" className="btn-primary btn-sm" disabled={busy || !password}>
-          {busy ? '...' : 'Changer'}
+          {busy ? 'Patiente…' : 'Changer'}
         </button>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}

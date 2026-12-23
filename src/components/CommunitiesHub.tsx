@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { CreateCommunityModal } from './CreateCommunityModal';
+import { JuzArcade } from './JuzArcade';
 import type { Community, CommunityRulesPayload, UserProfile } from '../types/kamil';
 import { formatCycleRange, formatDayList, formatDurationLabel } from '../utils/cycle';
 import { isCommunityAdmin } from '../utils/permissions';
@@ -67,6 +68,10 @@ export function CommunitiesHub({
     );
   });
 
+  const myPendingTotal = communities
+    .flatMap((c) => c.assignments)
+    .filter((a) => a.userId === currentUser.id && !a.completed).length;
+
   const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinCode.trim()) return;
@@ -102,7 +107,7 @@ export function CommunitiesHub({
             </svg>
             <span className="brand-text">
               <span className="brand-name">Al-Kamil</span>
-              <span className="brand-sub">Communautés de Khatm</span>
+              <span className="brand-sub">Mes Khatms</span>
             </span>
           </div>
 
@@ -112,6 +117,7 @@ export function CommunitiesHub({
                 type="button"
                 className="btn-secondary btn-sm"
                 onClick={onOpenBackoffice}
+                aria-label="Back-office"
                 title="Back-office Super-Admin"
               >
                 <ShieldCheck size={14} />
@@ -123,7 +129,7 @@ export function CommunitiesHub({
               type="button"
               className="icon-btn notif-bell-btn"
               onClick={onOpenNotifications}
-              aria-label="Notifications"
+              aria-label={unreadNotifCount > 0 ? `Notifications, ${unreadNotifCount} non lues` : 'Notifications'}
               title="Notifications"
             >
               <Bell size={17} />
@@ -141,6 +147,7 @@ export function CommunitiesHub({
               type="button"
               className="btn-secondary btn-sm"
               onClick={onSwitchUser}
+              aria-label="Se déconnecter"
               title="Se déconnecter"
             >
               <LogOut size={14} />
@@ -156,7 +163,11 @@ export function CommunitiesHub({
             <div>
               <h1 className="hub-title">Salam {currentUser.name}</h1>
               <p className="hub-subtitle">
-                Crée un Khatm sur 1 semaine, 2 semaines, 1 mois ou 2 mois avec tes propres règles de rappel, ou rejoins un groupe par code.
+                {communities.length === 0
+                  ? 'Crée un Khatm pour ton groupe, ou rejoins-en un avec son code.'
+                  : myPendingTotal === 0
+                  ? 'Tu n’as aucun juz en attente.'
+                  : `Il te reste ${myPendingTotal} juz à lire.`}
               </p>
             </div>
             <button
@@ -170,16 +181,19 @@ export function CommunitiesHub({
           </section>
 
           <div className="hub-toolbar">
+            {communities.length > 3 && (
             <div className="search-box" style={{ flex: 1, minWidth: 220 }}>
               <Search size={15} className="search-icon" />
               <input
                 type="search"
                 className="search-input"
-                placeholder="Rechercher un Khatm..."
+                placeholder="Rechercher un Khatm"
+                aria-label="Rechercher un Khatm"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
+            )}
 
             <form onSubmit={handleJoinSubmit} className="join-code-form">
               <input
@@ -198,12 +212,21 @@ export function CommunitiesHub({
               </button>
             </form>
           </div>
-          {joinError && <p className="form-error" style={{ marginTop: -8, marginBottom: 14 }}>{joinError}</p>}
+          {joinError && <p className="form-error" role="alert" style={{ marginTop: -8, marginBottom: 14 }}>{joinError}</p>}
 
           {visible.length === 0 ? (
             <div className="panel empty-state">
-              <strong>Aucun Khatm pour l'instant</strong>
-              <span>Clique sur « Créer un Khatm » pour lancer ton groupe avec tes propres règles, ou rejoins un Khatm existant grâce à son code.</span>
+              <strong>{normalized ? 'Aucun Khatm ne correspond' : 'Aucun Khatm pour l’instant'}</strong>
+              <span>
+                {normalized
+                  ? `Rien ne correspond à « ${search.trim()} ».`
+                  : 'Crée le tien, ou entre le code reçu de ton groupe.'}
+              </span>
+              {normalized && (
+                <button type="button" className="btn-secondary btn-sm" onClick={() => setSearch('')}>
+                  Effacer la recherche
+                </button>
+              )}
             </div>
           ) : (
             <div className="communities-grid">
@@ -214,12 +237,9 @@ export function CommunitiesHub({
                 const releasedCount = community.assignments.filter(
                   (a) => !a.userId && a.releasedForHelp
                 ).length;
-                const memberCount = new Set(
-                  community.assignments.map((a) => a.userId).filter(Boolean)
-                ).size;
+                const memberCount = community.memberUserIds.length;
                 const myJuz = community.assignments.filter((a) => a.userId === currentUser.id);
                 const myDone = myJuz.filter((a) => a.completed).length;
-                const pct = Math.round((completedCount / 30) * 100);
                 const userIsAdmin = isCommunityAdmin(community, currentUser.id);
 
                 return (
@@ -234,8 +254,7 @@ export function CommunitiesHub({
                           </span>
                         </div>
                         <p className="community-week">
-                          Tour #{community.roundNumber} ·{' '}
-                          {formatCycleRange(community.currentWeekId, community.durationDays)}
+                          Tour {community.roundNumber}, {formatCycleRange(community.currentWeekId, community.durationDays)}
                         </p>
                       </div>
 
@@ -243,7 +262,7 @@ export function CommunitiesHub({
                         type="button"
                         className="code-pill tabular"
                         onClick={() => onCopyCode(community.code)}
-                        title="Copier le code d'invitation"
+                        aria-label={`Copier le code d’invitation ${community.code}`}
                       >
                         <span>{community.code}</span>
                         <Copy size={12} />
@@ -257,31 +276,27 @@ export function CommunitiesHub({
                       </span>
                       <span className="signal-item">
                         <Bell size={13} />
-                        {formatDayList(community.reminderSettings.reminderDays)}
+                        {community.reminderSettings.enabled
+                          ? formatDayList(community.reminderSettings.reminderDays)
+                          : 'Rappels désactivés'}
                       </span>
                     </div>
 
-                    <p className="community-desc">{community.description}</p>
+                    {community.description && <p className="community-desc">{community.description}</p>}
 
                     <div className="community-progress">
                       <div className="community-progress-meta tabular">
                         <span>
                           <strong>{completedCount}</strong> / 30 juz validés
                         </span>
-                        <span>{pct} %</span>
                       </div>
-                      <div className="progress-bar-track">
-                        <div
-                          className={`progress-bar-fill ${completedCount === 30 ? 'is-gold' : ''}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
+                      <JuzArcade assignments={community.assignments} currentUserId={currentUser.id} />
                     </div>
 
                     <div className="community-signals">
                       <span className="signal-item tabular">
                         <Users size={14} />
-                        {memberCount} lecteur{memberCount > 1 ? 's' : ''}
+                        {memberCount} membre{memberCount > 1 ? 's' : ''}
                       </span>
                       {myJuz.length > 0 ? (
                         <span className={`signal-item ${myDone === myJuz.length ? 'is-gold' : 'is-emerald'}`}>
@@ -305,9 +320,10 @@ export function CommunitiesHub({
                       type="button"
                       className="btn-primary"
                       style={{ width: '100%' }}
+                      aria-label={`Ouvrir ${community.name}`}
                       onClick={() => onSelectCommunity(community.id)}
                     >
-                      <span>Ouvrir ce Khatm</span>
+                      <span>Ouvrir</span>
                       <ArrowRight size={16} />
                     </button>
                   </article>

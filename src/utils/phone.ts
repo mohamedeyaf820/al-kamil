@@ -40,6 +40,10 @@ export function normalizePhone(dialCode: string, localInput: string): string {
     localDigits = localDigits.replace(/^0+/, '');
   }
   if (!localDigits) return '';
+  // Indicatif tapé sans le « + » (221 77 123 45 67) : ne pas l'ajouter une seconde fois
+  if (localDigits.startsWith(dialDigits) && localDigits.length - dialDigits.length >= 8) {
+    return `+${localDigits}`;
+  }
   return `+${dialDigits}${localDigits}`;
 }
 

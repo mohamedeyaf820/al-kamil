@@ -55,7 +55,7 @@ export function HistoryView({ history }: HistoryViewProps) {
                         alignItems: 'center',
                         justifyContent: 'center',
                         background: isFull ? 'var(--gold-soft)' : 'var(--emerald-soft)',
-                        color: isFull ? 'var(--gold)' : 'var(--emerald)',
+                        color: isFull ? 'var(--gold-text)' : 'var(--emerald)',
                         flexShrink: 0,
                       }}
                     >
@@ -63,7 +63,7 @@ export function HistoryView({ history }: HistoryViewProps) {
                     </span>
                     <div>
                       <strong style={{ fontSize: 'var(--text-heading)', display: 'block' }}>
-                        Tour #{round.roundNumber} {isFull ? '· Khatm complet' : ''}
+                        Tour {round.roundNumber}{isFull ? ' : Khatm complet' : ''}
                       </strong>
                       <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
                         {formatArchivedRange(round.startDate, round.endDate)} · {round.participantsCount} participant{round.participantsCount > 1 ? 's' : ''}
@@ -73,7 +73,7 @@ export function HistoryView({ history }: HistoryViewProps) {
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
                     <div style={{ textAlign: 'right', minWidth: 110 }}>
-                      <div className="tabular" style={{ fontWeight: 700, color: isFull ? 'var(--gold)' : 'var(--emerald)' }}>
+                      <div className="tabular" style={{ fontWeight: 700, color: isFull ? 'var(--gold-text)' : 'var(--emerald)' }}>
                         {round.completedCount} / 30 juz ({pct} %)
                       </div>
                       <div className="progress-bar-track" style={{ marginTop: 5 }}>
@@ -90,8 +90,8 @@ export function HistoryView({ history }: HistoryViewProps) {
                 {isExpanded && (
                   <div className="history-detail">
                     <div className="history-readers-grid">
-                      {round.readersSummary.map((rs) => (
-                        <div key={rs.name} className="history-reader-item">
+                      {round.readersSummary.map((rs, i) => (
+                        <div key={`${rs.name}-${i}`} className="history-reader-item">
                           <div style={{ fontWeight: 700 }}>{rs.name}</div>
                           <div className="tabular" style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
                             Juz {rs.juzNumbers.join(', ')} · {rs.completedCount}/{rs.juzNumbers.length} validé{rs.completedCount > 1 ? 's' : ''}

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { JuzAssignment, UserProfile } from '../types/kamil';
+import { useDialog } from '../utils/useDialog';
 
 interface ClaimJuzModalProps {
   isOpen: boolean;
@@ -14,7 +15,7 @@ interface ClaimJuzModalProps {
   onConfirmClaim: (payload: {
     juzNumbers: number[];
     userId: string;
-  }) => void;
+  }) => Promise<boolean>;
 }
 
 export function ClaimJuzModal({
@@ -28,41 +29,39 @@ export function ClaimJuzModal({
   initialReaderId,
   onConfirmClaim,
 }: ClaimJuzModalProps) {
-  const [selectedJuz, setSelectedJuz] = useState<number[]>([]);
+  const [picked, setPicked] = useState<number[]>([]);
   const [targetUserId, setTargetUserId] = useState<string>(
     isAdmin ? initialReaderId ?? currentUserId : currentUserId
   );
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  const panelRef = useDialog<HTMLDivElement>(isOpen, onClose);
 
   if (!isOpen) return null;
 
   const availableJuz = assignments.filter((a) => !a.userId).map((a) => a.juzNumber);
+  // Un juz choisi peut être pris par quelqu'un d'autre pendant que la fenêtre est ouverte
+  const selectedJuz = picked.filter((n) => availableJuz.includes(n));
   const sortedUsers = [...users].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 
   const toggleJuz = (num: number) => {
     setError('');
-    setSelectedJuz((prev) =>
+    setPicked((prev) =>
       prev.includes(num) ? prev.filter((n) => n !== num) : [...prev, num].sort((a, b) => a - b)
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedJuz.length === 0) {
-      setError('Sélectionnez au moins un juz libre.');
+      setError('Choisis au moins un juz libre.');
       return;
     }
-    onConfirmClaim({ juzNumbers: selectedJuz, userId: targetUserId });
-    onClose();
+    setBusy(true);
+    const claimed = await onConfirmClaim({ juzNumbers: selectedJuz, userId: targetUserId });
+    setBusy(false);
+    if (claimed) onClose();
   };
 
   return (
@@ -73,7 +72,7 @@ export function ClaimJuzModal({
       aria-labelledby="claim-modal-title"
       onClick={onClose}
     >
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
             <h2 id="claim-modal-title" className="modal-title">
@@ -120,7 +119,7 @@ export function ClaimJuzModal({
                   <button
                     type="button"
                     className="btn-secondary btn-sm"
-                    onClick={() => setSelectedJuz(availableJuz.slice(0, 1))}
+                    onClick={() => setPicked(availableJuz.slice(0, 1))}
                   >
                     1 libre
                   </button>
@@ -129,7 +128,7 @@ export function ClaimJuzModal({
                   <button
                     type="button"
                     className="btn-secondary btn-sm"
-                    onClick={() => setSelectedJuz(availableJuz.slice(0, 2))}
+                    onClick={() => setPicked(availableJuz.slice(0, 2))}
                   >
                     2 libres
                   </button>
@@ -138,7 +137,7 @@ export function ClaimJuzModal({
                   <button
                     type="button"
                     className="btn-secondary btn-sm"
-                    onClick={() => setSelectedJuz([])}
+                    onClick={() => setPicked([])}
                   >
                     Effacer
                   </button>
@@ -155,6 +154,7 @@ export function ClaimJuzModal({
                     key={a.juzNumber}
                     type="button"
                     disabled={isTaken}
+                    aria-pressed={isSelected}
                     className={`juz-pick-btn tabular ${isSelected ? 'is-selected' : ''} ${!isTaken && a.releasedForHelp ? 'is-help' : ''}`}
                     onClick={() => toggleJuz(a.juzNumber)}
                   >
@@ -168,13 +168,13 @@ export function ClaimJuzModal({
             </div>
           </div>
 
-          {error && <p className="form-error">{error}</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
 
           <div className="modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>
               Annuler
             </button>
-            <button type="submit" className="btn-primary">
+            <button type="submit" className="btn-primary" disabled={busy}>
               Réserver {selectedJuz.length > 0 ? `(${selectedJuz.length})` : ''}
             </button>
           </div>

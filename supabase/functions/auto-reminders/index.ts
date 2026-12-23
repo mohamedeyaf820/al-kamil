@@ -219,7 +219,7 @@ Deno.serve(async (req) => {
       for (const r of recipients) {
         if (pushOk && r.pushOptIn && c.push_reminders_enabled !== false) {
           for (const sub of (subs ?? []).filter((s) => s.user_id === r.uid)) {
-            const status = await sendPush(sub, { title: r.title, body: r.body, url: APP_URL, tag: `${c.id}-${mode}` });
+            const status = await sendPush(sub, { title: r.title, body: r.body, url: `${APP_URL}/?khatm=${c.id}`, tag: `${c.id}-${mode}` });
             if (status === "ok") pushed += 1;
             else if (status === "gone") await sb.from("kamil_push_subscriptions").delete().eq("id", sub.id);
           }

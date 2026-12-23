@@ -4,7 +4,7 @@ export function translateAuthError(message: string): string {
     return 'Numéro WhatsApp ou mot de passe incorrect.';
   }
   if (lower.includes('email not confirmed')) {
-    return 'La confirmation d’email est encore active dans Supabase. Désactive « Confirm email » dans Authentication → Providers → Email ou valide le lien reçu.';
+    return 'Ce compte n’est pas encore activé. Contacte le gestionnaire de l’application.';
   }
   if (
     lower.includes('user already registered') ||
@@ -35,7 +35,7 @@ export function translateAuthError(message: string): string {
     return 'Trop de tentatives. Réessaie dans quelques instants.';
   }
   if (lower.includes('network') || lower.includes('fetch')) {
-    return 'Impossible de joindre le serveur Supabase. Vérifie ta connexion.';
+    return 'Impossible de joindre le serveur. Vérifie ta connexion.';
   }
   return message;
 }

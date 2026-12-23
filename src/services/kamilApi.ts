@@ -113,17 +113,60 @@ interface DbArchived {
   assignments_snapshot: ArchivedRound['assignmentsSnapshot'];
 }
 
+/**
+ * Une écriture refusée par les règles de sécurité ne renvoie pas d'erreur : elle ne
+ * modifie aucune ligne. On demande donc les lignes touchées pour ne pas afficher un faux succès.
+ */
+async function mustUpdate(
+  query: PromiseLike<{ data: unknown[] | null; error: unknown }>
+): Promise<void> {
+  const { data, error } = await query;
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error('Modification refusée : tu n’as plus les droits, ou la donnée a changé.');
+  }
+}
+
+const PAGE_SIZE = 1000;
+
+/** Supabase plafonne chaque réponse à 1000 lignes : on lit page par page. */
+async function fetchAllRows<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as T[]));
+    if (!data || data.length < PAGE_SIZE) return rows;
+  }
+}
+
 export async function fetchWorkspaceData(): Promise<{
   users: UserProfile[];
   communities: Community[];
   notifications: AppNotification[];
 }> {
-  const [commRes, membersRes, profilesRes, juzRes, logsRes, archRes, notifRes] =
+  const [commRes, members, profilesRes, juzRows, logsRes, archRes, notifRes] =
     await Promise.all([
       supabase.from('kamil_communities').select('*').order('created_at', { ascending: false }),
-      supabase.from('kamil_members').select('community_id, user_id, role, reminders_muted'),
+      fetchAllRows<DbMember>((from, to) =>
+        supabase
+          .from('kamil_members')
+          .select('community_id, user_id, role, reminders_muted')
+          .order('community_id')
+          .order('user_id')
+          .range(from, to)
+      ),
       supabase.rpc('kamil_get_visible_profiles'),
-      supabase.from('kamil_juz_assignments').select('*').order('juz_number', { ascending: true }),
+      fetchAllRows<DbJuz>((from, to) =>
+        supabase
+          .from('kamil_juz_assignments')
+          .select('*')
+          .order('community_id')
+          .order('juz_number')
+          .range(from, to)
+      ),
       supabase.from('kamil_logs').select('*').order('sent_at', { ascending: false }).limit(200),
       supabase.from('kamil_archived_rounds').select('*').order('closed_at', { ascending: false }),
       supabase
@@ -134,9 +177,7 @@ export async function fetchWorkspaceData(): Promise<{
     ]);
 
   if (commRes.error) throw commRes.error;
-  if (membersRes.error) throw membersRes.error;
   if (profilesRes.error) throw profilesRes.error;
-  if (juzRes.error) throw juzRes.error;
   if (logsRes.error) throw logsRes.error;
   if (archRes.error) throw archRes.error;
   if (notifRes.error) throw notifRes.error;
@@ -155,14 +196,14 @@ export async function fetchWorkspaceData(): Promise<{
   }));
 
   const membersByComm = new Map<string, DbMember[]>();
-  for (const m of membersRes.data as DbMember[]) {
+  for (const m of members) {
     const arr = membersByComm.get(m.community_id) ?? [];
     arr.push(m);
     membersByComm.set(m.community_id, arr);
   }
 
   const juzByComm = new Map<string, JuzAssignment[]>();
-  for (const j of juzRes.data as DbJuz[]) {
+  for (const j of juzRows) {
     const arr = juzByComm.get(j.community_id) ?? [];
     arr.push({
       juzNumber: j.juz_number,
@@ -231,7 +272,7 @@ export async function fetchWorkspaceData(): Promise<{
   const communities: Community[] = (commRes.data as DbCommunity[]).map((c) => {
     const members = membersByComm.get(c.id) ?? [];
     const memberUserIds = Array.from(
-      new Set([c.created_by_user_id, ...members.map((m) => m.user_id)])
+      new Set([c.created_by_user_id, ...members.map((m) => m.user_id)].filter(Boolean))
     );
     const adminUserIds = members.filter((m) => m.role === 'admin').map((m) => m.user_id);
     const mutedMemberUserIds = members
@@ -328,16 +369,18 @@ export async function apiToggleComplete(
   juzNumber: number,
   nextCompleted: boolean
 ): Promise<void> {
-  const { error } = await supabase
-    .from('kamil_juz_assignments')
-    .update({
-      completed: nextCompleted,
-      half_done: nextCompleted ? false : undefined,
-      friday_confirmed: nextCompleted ? true : undefined,
-    })
-    .eq('community_id', communityId)
-    .eq('juz_number', juzNumber);
-  if (error) throw error;
+  await mustUpdate(
+    supabase
+      .from('kamil_juz_assignments')
+      .update({
+        completed: nextCompleted,
+        half_done: nextCompleted ? false : undefined,
+        friday_confirmed: nextCompleted ? true : undefined,
+      })
+      .eq('community_id', communityId)
+      .eq('juz_number', juzNumber)
+      .select('juz_number')
+  );
 }
 
 export async function apiToggleHalfDone(
@@ -345,12 +388,14 @@ export async function apiToggleHalfDone(
   juzNumber: number,
   nextHalfDone: boolean
 ): Promise<void> {
-  const { error } = await supabase
-    .from('kamil_juz_assignments')
-    .update({ half_done: nextHalfDone })
-    .eq('community_id', communityId)
-    .eq('juz_number', juzNumber);
-  if (error) throw error;
+  await mustUpdate(
+    supabase
+      .from('kamil_juz_assignments')
+      .update({ half_done: nextHalfDone })
+      .eq('community_id', communityId)
+      .eq('juz_number', juzNumber)
+      .select('juz_number')
+  );
 }
 
 export async function apiAdminUndoValidation(
@@ -382,22 +427,24 @@ export async function apiAssignUser(
   juzNumber: number,
   userId: string
 ): Promise<void> {
-  const { error } = await supabase
-    .from('kamil_juz_assignments')
-    .update({
-      user_id: userId,
-      assigned_at: new Date().toISOString(),
-      completed: false,
-      completed_at: null,
-      completed_by_user_id: null,
-      half_done: false,
-      friday_confirmed: null,
-      released_for_help: false,
-      released_by_name: null,
-    })
-    .eq('community_id', communityId)
-    .eq('juz_number', juzNumber);
-  if (error) throw error;
+  await mustUpdate(
+    supabase
+      .from('kamil_juz_assignments')
+      .update({
+        user_id: userId,
+        assigned_at: new Date().toISOString(),
+        completed: false,
+        completed_at: null,
+        completed_by_user_id: null,
+        half_done: false,
+        friday_confirmed: null,
+        released_for_help: false,
+        released_by_name: null,
+      })
+      .eq('community_id', communityId)
+      .eq('juz_number', juzNumber)
+      .select('juz_number')
+  );
 }
 
 export async function apiUpdateNote(
@@ -405,24 +452,28 @@ export async function apiUpdateNote(
   juzNumber: number,
   note: string
 ): Promise<void> {
-  const { error } = await supabase
-    .from('kamil_juz_assignments')
-    .update({ note })
-    .eq('community_id', communityId)
-    .eq('juz_number', juzNumber);
-  if (error) throw error;
+  await mustUpdate(
+    supabase
+      .from('kamil_juz_assignments')
+      .update({ note })
+      .eq('community_id', communityId)
+      .eq('juz_number', juzNumber)
+      .select('juz_number')
+  );
 }
 
 export async function apiConfirmFriday(
   communityId: string,
   juzNumber: number
 ): Promise<void> {
-  const { error } = await supabase
-    .from('kamil_juz_assignments')
-    .update({ friday_confirmed: true })
-    .eq('community_id', communityId)
-    .eq('juz_number', juzNumber);
-  if (error) throw error;
+  await mustUpdate(
+    supabase
+      .from('kamil_juz_assignments')
+      .update({ friday_confirmed: true })
+      .eq('community_id', communityId)
+      .eq('juz_number', juzNumber)
+      .select('juz_number')
+  );
 }
 
 export async function apiToggleAdminRole(
@@ -460,8 +511,10 @@ export async function apiUpdateProfile(
   if (patch.emailOptIn !== undefined) dbPatch.email_opt_in = patch.emailOptIn;
   if (patch.pushOptIn !== undefined) dbPatch.push_opt_in = patch.pushOptIn;
 
-  const { error } = await supabase.from('kamil_profiles').update(dbPatch).eq('id', userId);
-  if (error) throw error;
+  await mustUpdate(
+    supabase.from('kamil_profiles').update(dbPatch).eq('id', userId)
+      .select('id')
+  );
 }
 
 export async function apiUpdateCommunitySettings(
@@ -504,11 +557,13 @@ export async function apiUpdateCommunitySettings(
     dbPatch.max_juz_per_user = patch.maxJuzPerUser;
   }
 
-  const { error } = await supabase
-    .from('kamil_communities')
-    .update(dbPatch)
-    .eq('id', communityId);
-  if (error) throw error;
+  await mustUpdate(
+    supabase
+      .from('kamil_communities')
+      .update(dbPatch)
+      .eq('id', communityId)
+      .select('id')
+  );
 }
 
 export async function apiSendNotifications(
@@ -794,10 +849,12 @@ export async function apiSetMemberMute(
   userId: string,
   muted: boolean
 ): Promise<void> {
-  const { error } = await supabase
-    .from('kamil_members')
-    .update({ reminders_muted: muted })
-    .eq('community_id', communityId)
-    .eq('user_id', userId);
-  if (error) throw error;
+  await mustUpdate(
+    supabase
+      .from('kamil_members')
+      .update({ reminders_muted: muted })
+      .eq('community_id', communityId)
+      .eq('user_id', userId)
+      .select('user_id')
+  );
 }

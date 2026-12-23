@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   BellOff,
   BellRing,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { COUNTRY_CODES, isValidE164, normalizePhone, splitDialCode } from '../utils/phone';
+import { useDialog } from '../utils/useDialog';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -87,14 +88,7 @@ export function SettingsModal({
   );
   const [profileError, setProfileError] = useState('');
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  const panelRef = useDialog<HTMLDivElement>(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -106,7 +100,7 @@ export function SettingsModal({
       aria-labelledby="settings-modal-title"
       onClick={onClose}
     >
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
             <h2 id="settings-modal-title" className="modal-title">
@@ -201,7 +195,7 @@ export function SettingsModal({
               />
             </div>
             <span className="setting-hint">
-              Visible uniquement par toi et les admins de tes Khatms.
+              C’est aussi ton numéro de connexion : si tu le changes, connecte-toi ensuite avec le nouveau. Visible par toi, les admins de tes Khatms et le gestionnaire de l’application.
             </span>
           </div>
 
@@ -242,7 +236,7 @@ export function SettingsModal({
             </select>
           </div>
 
-          {profileError && <p className="form-error" style={{ marginBottom: 8 }}>{profileError}</p>}
+          {profileError && <p className="form-error" role="alert" style={{ marginBottom: 8 }}>{profileError}</p>}
 
           <button type="submit" className="btn-primary btn-sm">
             Enregistrer mon profil
@@ -270,7 +264,7 @@ export function SettingsModal({
                 onChange={(e) => setNameDraft(e.target.value)}
               />
               <button type="submit" className="btn-primary">
-                OK
+                Renommer
               </button>
             </div>
           </form>
@@ -297,6 +291,7 @@ export function SettingsModal({
           <label className="switch">
             <input
               type="checkbox"
+              aria-label="Mode calme sur ce Khatm"
               checked={communityMuted}
               onChange={(e) => onToggleCommunityMute(e.target.checked)}
             />
@@ -355,11 +350,12 @@ export function SettingsModal({
                 type="button"
                 className="btn-secondary btn-sm"
                 onClick={() => {
-                  void navigator.share({
+                  // Annuler la feuille de partage rejette la promesse : rien à signaler
+                  navigator.share({
                     title: `Khatm ${communityName} · Al-Kamil`,
                     text: `Rejoins notre Khatm « ${communityName} » (Code : ${communityCode})`,
                     url: `https://al-kamil-mocha.vercel.app/?join=${communityCode}`,
-                  });
+                  }).catch(() => undefined);
                 }}
               >
                 <Share2 size={14} />
@@ -402,7 +398,7 @@ export function SettingsModal({
                   Enregistrer
                 </button>
               </div>
-              {codeError && <p className="form-error" style={{ marginTop: 6, marginBottom: 0 }}>{codeError}</p>}
+              {codeError && <p className="form-error" role="alert" style={{ marginTop: 6, marginBottom: 0 }}>{codeError}</p>}
             </form>
           )}
         </div>
@@ -429,7 +425,7 @@ export function SettingsModal({
               onClick={onTogglePush}
             >
               <Smartphone size={14} />
-              <span>{pushBusy ? '...' : pushSubscribed ? 'Désactiver' : 'Activer'}</span>
+              <span>{pushBusy ? 'Patiente…' : pushSubscribed ? 'Désactiver' : 'Activer'}</span>
             </button>
           </div>
         )}

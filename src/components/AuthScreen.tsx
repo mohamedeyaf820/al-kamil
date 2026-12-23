@@ -39,7 +39,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
     setInfoMessage('');
     const e164 = normalizePhone(dialCode, phoneInput);
     if (!isValidE164(e164)) {
-      setError('Entrez un numéro WhatsApp valide (ex : 77 123 45 67).');
+      setError('Entre un numéro WhatsApp valide (ex : 77 123 45 67).');
       return;
     }
     setLoading(true);
@@ -72,7 +72,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
 
     const e164 = normalizePhone(dialCode, phoneInput);
     if (!isValidE164(e164)) {
-      setError('Entrez un numéro WhatsApp valide (ex : 77 123 45 67).');
+      setError('Entre un numéro WhatsApp valide (ex : 77 123 45 67).');
       return;
     }
 
@@ -112,7 +112,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
     if (mode === 'signup') {
       const cleanName = name.trim();
       if (cleanName.length < 2) {
-        setError('Entrez votre prénom ou nom (au moins 2 caractères).');
+        setError('Entre ton prénom ou nom (au moins 2 caractères).');
         return;
       }
       if (cleanEmail && !cleanEmail.includes('@')) {
@@ -217,11 +217,10 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
         </p>
 
         {mode !== 'reset' && (
-          <div className="segmented" role="tablist" style={{ width: '100%', marginBottom: 18 }}>
+          <div className="segmented" role="group" aria-label="Connexion ou inscription" style={{ width: '100%', marginBottom: 18 }}>
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === 'login'}
+              aria-pressed={mode === 'login'}
               className={`seg-btn ${mode === 'login' ? 'is-active' : ''}`}
               style={{ flex: 1, justifyContent: 'center' }}
               onClick={() => switchMode('login')}
@@ -230,8 +229,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === 'signup'}
+              aria-pressed={mode === 'signup'}
               className={`seg-btn ${mode === 'signup' ? 'is-active' : ''}`}
               style={{ flex: 1, justifyContent: 'center' }}
               onClick={() => switchMode('signup')}
@@ -374,7 +372,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
                 type="button"
                 className="password-toggle-btn"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Masquer' : 'Afficher'}
+                aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
               >
                 {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
@@ -423,15 +421,15 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
             {mode === 'reset' ? (
               <>
                 <KeyRound size={17} />
-                <span>{loading ? 'Mise à jour...' : 'Changer mon mot de passe'}</span>
+                <span>{loading ? 'Mise à jour…' : 'Changer mon mot de passe'}</span>
               </>
             ) : (
               <>
                 <span>
                   {loading
                     ? mode === 'signup'
-                      ? 'Création...'
-                      : 'Connexion...'
+                      ? 'Création…'
+                      : 'Connexion…'
                     : mode === 'signup'
                     ? 'Créer mon compte'
                     : 'Se connecter'}
@@ -464,7 +462,7 @@ export function AuthScreen({ onAuthSuccess }: AuthScreenProps) {
         </form>
 
         <p className="auth-security-note">
-          Authentification sécurisée par Supabase · Numéro protégé, visible seulement par toi, les admins et le gestionnaire.
+          Ton numéro reste privé : seuls toi, les admins de tes Khatms et le gestionnaire le voient.
         </p>
       </div>
     </div>

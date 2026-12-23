@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
 import { Bell, Check, CheckCheck, HandHeart, RotateCw, X } from 'lucide-react';
 import type { AppNotification } from '../types/kamil';
 import { formatTimeStamp } from '../utils/cycle';
+import { useDialog } from '../utils/useDialog';
 
 interface NotificationsDrawerProps {
   isOpen: boolean;
@@ -24,14 +24,7 @@ export function NotificationsDrawer({
   onQuickValidateJuz,
   pendingMineByKey,
 }: NotificationsDrawerProps) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  const panelRef = useDialog<HTMLElement>(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -45,7 +38,7 @@ export function NotificationsDrawer({
       aria-labelledby="notif-drawer-title"
       onClick={onClose}
     >
-      <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+      <aside ref={panelRef} tabIndex={-1} className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header" style={{ marginBottom: 0 }}>
           <div>
             <h2 id="notif-drawer-title" className="modal-title">

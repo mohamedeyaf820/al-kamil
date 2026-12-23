@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Check, LayoutGrid, List, Lock, Plus, Search } from 'lucide-react';
 import { getJuzMeta } from '../data/juzCatalog';
 import type { JuzAssignment, JuzFilter, UserProfile } from '../types/kamil';
@@ -16,6 +17,9 @@ interface JuzBoardProps {
   viewMode: 'grid' | 'list';
   onViewModeChange: (mode: 'grid' | 'list') => void;
   isReminderDay: boolean;
+  mutedUserIds: string[];
+  /** Message affiché entre « Mes juz » et la grille. */
+  notice: ReactNode;
   onToggleComplete: (juzNumber: number) => void;
   onLockedAttempt: (juzNumber: number, ownerName: string, isCompleted: boolean) => void;
   onQuickTakeJuz: (juzNumber: number) => void;
@@ -41,6 +45,8 @@ export function JuzBoard({
   viewMode,
   onViewModeChange,
   isReminderDay,
+  mutedUserIds,
+  notice,
   onToggleComplete,
   onLockedAttempt,
   onQuickTakeJuz,
@@ -126,7 +132,7 @@ export function JuzBoard({
                 aria-pressed={a.completed}
                 title={
                   a.completed
-                    ? `Juz ${a.juzNumber} validé (cliquer pour décocher)`
+                    ? `Juz ${a.juzNumber} validé (appuie pour décocher)`
                     : `Valider le juz ${a.juzNumber}`
                 }
               >
@@ -146,15 +152,16 @@ export function JuzBoard({
         </div>
       ) : null}
 
+      {notice}
+
       <div className="toolbar">
         <div className="toolbar-left">
-          <div className="segmented" role="tablist" aria-label="Filtrer les juz">
+          <div className="segmented" role="group" aria-label="Filtrer les juz">
             {filters.map((f) => (
               <button
                 key={f.id}
                 type="button"
-                role="tab"
-                aria-selected={filter === f.id}
+                aria-pressed={filter === f.id}
                 className={`seg-btn ${filter === f.id ? 'is-active' : ''}`}
                 onClick={() => onFilterChange(f.id)}
               >
@@ -169,7 +176,8 @@ export function JuzBoard({
             <input
               type="search"
               className="search-input"
-              placeholder="Juz, sourate ou prénom..."
+              aria-label="Chercher un juz, une sourate ou un lecteur"
+              placeholder="Juz, sourate ou prénom"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
             />
@@ -183,6 +191,7 @@ export function JuzBoard({
               className={`view-toggle-btn ${viewMode === 'grid' ? 'is-active' : ''}`}
               onClick={() => onViewModeChange('grid')}
               aria-label="Vue grille"
+              aria-pressed={viewMode === 'grid'}
             >
               <LayoutGrid size={16} />
             </button>
@@ -191,6 +200,7 @@ export function JuzBoard({
               className={`view-toggle-btn ${viewMode === 'list' ? 'is-active' : ''}`}
               onClick={() => onViewModeChange('list')}
               aria-label="Vue liste"
+              aria-pressed={viewMode === 'list'}
             >
               <List size={16} />
             </button>
@@ -223,12 +233,16 @@ export function JuzBoard({
         </div>
       ) : viewMode === 'grid' ? (
         <div className="juz-grid">
-          {visible.map((assignment, idx) => {
+          {visible.map((assignment) => {
             const meta = getJuzMeta(assignment.juzNumber);
             const reader = assignment.userId ? usersById.get(assignment.userId) ?? null : null;
             const isMine = assignment.userId === currentUserId;
             const isReminderDue =
-              !!reader && !assignment.completed && isReminderDay && !reader.remindersMuted;
+              !!reader &&
+              !assignment.completed &&
+              isReminderDay &&
+              !reader.remindersMuted &&
+              !mutedUserIds.includes(reader.id);
             const isFreed = !reader && assignment.releasedForHelp;
             const canToggle =
               canValidateJuz(assignment, currentUserId, isAdmin) ||
@@ -246,24 +260,17 @@ export function JuzBoard({
               <article
                 key={assignment.juzNumber}
                 className={cardClasses.join(' ')}
-                style={{ animationDelay: `${Math.min(idx, 12) * 16}ms` }}
               >
                 <div className="juz-card-head">
-                  <div
-                    className="juz-number-group"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onSelectJuz(assignment.juzNumber)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectJuz(assignment.juzNumber);
-                      }
-                    }}
-                  >
-                    <span className="juz-num tabular">
-                      {String(assignment.juzNumber).padStart(2, '0')}
-                    </span>
+                  <div className="juz-number-group">
+                    <button
+                      type="button"
+                      className="juz-open juz-num tabular"
+                      onClick={() => onSelectJuz(assignment.juzNumber)}
+                      aria-label={`Juz ${assignment.juzNumber}, voir le détail`}
+                    >
+                      {assignment.juzNumber}
+                    </button>
                     <span className="juz-arabic" lang="ar">
                       {meta.arabicName}
                     </span>
@@ -275,8 +282,7 @@ export function JuzBoard({
                       className={`juz-check ${assignment.completed ? 'is-checked' : ''} ${
                         isLocked ? 'is-locked' : ''
                       }`}
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onClick={() => {
                         if (isLocked) {
                           onLockedAttempt(assignment.juzNumber, reader.name, assignment.completed);
                         } else {
@@ -312,41 +318,19 @@ export function JuzBoard({
                   )}
                 </div>
 
-                <div
-                  className="juz-body"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onSelectJuz(assignment.juzNumber)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onSelectJuz(assignment.juzNumber);
-                    }
-                  }}
-                >
+                <div className="juz-body">
                   <p className="juz-surah">
                     {meta.startRef} à {meta.endRef}
                   </p>
                   <p className="juz-pages tabular">
-                    {isFreed ? 'Libéré · Entraide' : `Pages ${meta.pages}`}
+                    Pages {meta.pages}
                   </p>
                 </div>
 
                 <div className="juz-foot">
                   {reader ? (
                     <>
-                      <div
-                        className="juz-reader"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => onSelectJuz(assignment.juzNumber)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            onSelectJuz(assignment.juzNumber);
-                          }
-                        }}
-                      >
+                      <div className="juz-reader">
                         <span className={`reader-avatar ${assignment.completed ? 'is-gold' : ''}`}>
                           {getInitials(reader.name)}
                         </span>
@@ -385,7 +369,7 @@ export function JuzBoard({
                         ) : assignment.fridayConfirmed ? (
                           'Confirmé'
                         ) : isReminderDue ? (
-                          'À relancer'
+                          isMine ? 'À lire' : 'À relancer'
                         ) : (
                           'En cours'
                         )}
@@ -431,12 +415,16 @@ export function JuzBoard({
                 return (
                   <tr
                     key={assignment.juzNumber}
-                    className="row-click"
-                    onClick={() => onSelectJuz(assignment.juzNumber)}
                   >
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <strong className="tabular">Juz {assignment.juzNumber}</strong>
+                        <button
+                          type="button"
+                          className="row-open tabular"
+                          onClick={() => onSelectJuz(assignment.juzNumber)}
+                        >
+                          Juz {assignment.juzNumber}
+                        </button>
                         <span className="arabic-inline" lang="ar">
                           {meta.arabicName}
                         </span>
@@ -463,16 +451,18 @@ export function JuzBoard({
                       {!reader ? (
                         <span style={{ color: 'var(--text-muted)' }}>Disponible</span>
                       ) : assignment.completed ? (
-                        <span style={{ color: 'var(--gold)', fontWeight: 600 }}>
-                          Validé {assignment.completedAt ? `· ${formatTimeStamp(assignment.completedAt)}` : ''}
+                        <span style={{ color: 'var(--gold-text)', fontWeight: 600 }}>
+                          Validé {formatTimeStamp(assignment.completedAt)}
                         </span>
+                      ) : assignment.halfDone ? (
+                        <span style={{ color: 'var(--emerald)', fontWeight: 600 }}>1/2 lu</span>
                       ) : assignment.fridayConfirmed ? (
                         <span style={{ color: 'var(--emerald)', fontWeight: 600 }}>Confirmé</span>
                       ) : (
                         <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>En cours</span>
                       )}
                     </td>
-                    <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                    <td style={{ textAlign: 'right' }}>
                       {reader ? (
                         isLocked ? (
                           <button

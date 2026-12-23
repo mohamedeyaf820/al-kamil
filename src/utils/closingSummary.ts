@@ -63,18 +63,16 @@ export function buildClosingSummary(
         `Rejoins le prochain tour : https://al-kamil-mocha.vercel.app`,
       ].join('\n')
     : [
-        `Bilan de clôture — ${communityName} (Tour #${roundNumber})`,
+        `Bilan de clôture de ${communityName} (Tour #${roundNumber})`,
         `${rangeLabel} · ${durationLabel}`,
         `${completedCount} / 30 juz validés.`,
-        pendingNumbers.length > 0 ? `Juz restants : ${pendingNumbers.join(', ')}.` : '',
+        `Juz restants : ${pendingNumbers.join(', ')}.`,
         `Merci à : ${thanksLine}.`,
         '',
         CLOSING_DUA_ARABIC,
         '',
         `Ouvrir Al-Kamil : https://al-kamil-mocha.vercel.app`,
-      ]
-        .filter(Boolean)
-        .join('\n');
+      ].join('\n');
 
   return {
     completedCount,

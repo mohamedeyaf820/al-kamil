@@ -30,6 +30,7 @@ import {
 } from '../services/kamilApi';
 import { toDateId } from '../utils/cycle';
 import { buildWhatsAppUrl } from '../utils/reminders';
+import { useDialog } from '../utils/useDialog';
 
 interface BackofficeModalProps {
   isOpen: boolean;
@@ -105,15 +106,9 @@ export function BackofficeModal({
   useEffect(() => {
     if (!isOpen) return;
     const timer = window.setTimeout(() => void loadOverview(), 0);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [isOpen, onClose, loadOverview]);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, loadOverview]);
+  const panelRef = useDialog<HTMLDivElement>(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -229,7 +224,7 @@ export function BackofficeModal({
       aria-labelledby="backoffice-title"
       onClick={onClose}
     >
-      <div className="modal-panel" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
             <h2 id="backoffice-title" className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -248,7 +243,7 @@ export function BackofficeModal({
 
         {!data ? (
           <div className="empty-state" style={{ padding: '24px 12px' }}>
-            <span>{failed ? 'Chargement impossible.' : 'Chargement des statistiques...'}</span>
+            <span>{failed ? 'Chargement impossible.' : 'Chargement des statistiques…'}</span>
             {failed && (
               <button type="button" className="btn-secondary btn-sm" onClick={() => void loadOverview()}>
                 Réessayer
@@ -266,7 +261,7 @@ export function BackofficeModal({
                 </div>
                 <button type="button" className="btn-primary btn-sm" disabled={pushBusy} onClick={onEnablePush}>
                   <BellRing size={13} />
-                  <span>{pushBusy ? 'Activation...' : 'Activer les alertes'}</span>
+                  <span>{pushBusy ? 'Activation…' : 'Activer les alertes'}</span>
                 </button>
               </div>
             )}
@@ -309,6 +304,7 @@ export function BackofficeModal({
             <div className="segmented">
               <button
                 type="button"
+                aria-pressed={tab === 'khatms'}
                 className={`seg-btn ${tab === 'khatms' ? 'is-active' : ''}`}
                 onClick={() => {
                   setTab('khatms');
@@ -319,6 +315,7 @@ export function BackofficeModal({
               </button>
               <button
                 type="button"
+                aria-pressed={tab === 'users'}
                 className={`seg-btn ${tab === 'users' ? 'is-active' : ''}`}
                 onClick={() => void openUsersTab()}
               >
@@ -326,6 +323,7 @@ export function BackofficeModal({
               </button>
               <button
                 type="button"
+                aria-pressed={tab === 'audit'}
                 className={`seg-btn ${tab === 'audit' ? 'is-active' : ''}`}
                 onClick={() => setTab('audit')}
               >
@@ -488,7 +486,7 @@ export function BackofficeModal({
                               disabled={confirmName.trim() !== c.name.trim() || busyId === c.id}
                               onClick={() => void handleDelete(c.id, c.name)}
                             >
-                              {busyId === c.id ? 'Suppression...' : 'Supprimer définitivement'}
+                              {busyId === c.id ? 'Suppression…' : 'Supprimer définitivement'}
                             </button>
                           </div>
                         )}
@@ -515,7 +513,7 @@ export function BackofficeModal({
                               ))}
                             </div>
                           ) : (
-                            <div className="setting-hint">Chargement...</div>
+                            <div className="setting-hint">Chargement…</div>
                           ))}
                       </div>
                     );
@@ -529,7 +527,7 @@ export function BackofficeModal({
                   </div>
                 ) : !users ? (
                   <div className="empty-state">
-                    <span>Chargement...</span>
+                    <span>Chargement…</span>
                   </div>
                 ) : (
                   users

@@ -5,7 +5,6 @@ import {
   BellRing,
   Check,
   CheckCircle2,
-  Clock,
   Copy,
   Download,
   HandHeart,
@@ -19,9 +18,28 @@ import {
   DAY_NAMES_FULL,
   DAY_NAMES_SHORT,
   DURATION_PRESETS,
+  formatShortDate,
   formatTimeStamp,
+  fromDateId,
 } from '../utils/cycle';
 import { buildWhatsAppUrl, type ReminderEvaluation } from '../utils/reminders';
+
+const RUN_LABELS: Record<string, string> = {
+  pending: 'Lecteurs en cours',
+  all: 'Tous les membres',
+  release_suggestion: 'Qui peut finir',
+  available_juz: 'Juz libérés',
+  closing_summary: 'Bilan',
+};
+
+const CHANNEL_LABELS: Record<ReminderLogEntry['channel'], string> = {
+  whatsapp: 'relancé sur WhatsApp',
+  clipboard: 'message copié',
+  browser: 'notification',
+  manual: 'marqué comme relancé',
+  release: 'juz libéré',
+  security: 'action admin',
+};
 
 interface RemindersViewProps {
   evaluation: ReminderEvaluation;
@@ -86,6 +104,7 @@ export function RemindersView({
   canInstallPwa,
   onInstallPwa,
 }: RemindersViewProps) {
+  const preview = simulatedDayOffset !== null;
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const cycleLogs = reminderLogs
@@ -120,23 +139,26 @@ export function RemindersView({
     <section aria-label="Rappels et règles personnalisées">
       <div className="section-header">
         <div>
-          <h2 className="section-title">Règles de rappel et notifications</h2>
-          <p className="section-desc">
-            Chaque Khatm possède ses propres jours de rappel, son jour de suggestion de libération et l'envoi de notifications aux membres.
-          </p>
+          <h2 className="section-title">Rappels</h2>
+          <p className="section-desc">Relance les lecteurs, puis règle les jours où l’app le fait pour toi.</p>
         </div>
-
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => onCopyText(evaluation.groupMessage, 'Message groupé copié.')}
-        >
-          <Copy size={16} />
-          <span>Copier le message groupé</span>
-        </button>
       </div>
 
-      {/* Status & Day Simulator */}
+      {preview && (
+        <div className="notice-banner is-info" role="status">
+          <div className="notice-left">
+            <div className="notice-text">
+              <strong>Aperçu du {evaluation.activeDayName.toLowerCase()}</strong>
+              <span>Rien n’est envoyé ni modifié pendant l’aperçu.</span>
+            </div>
+          </div>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => onSimulateDay(null)}>
+            <RotateCcw size={13} />
+            <span>Revenir à aujourd’hui</span>
+          </button>
+        </div>
+      )}
+
       <div
         className={`reminder-status-card ${
           evaluation.isReminderDay && evaluation.candidates.length > 0
@@ -169,10 +191,10 @@ export function RemindersView({
               <span>en cours</span>
             </div>
             <div>
-              <strong className="tabular" style={{ color: 'var(--gold)' }}>
+              <strong className="tabular" style={{ color: 'var(--gold-text)' }}>
                 {evaluation.exemptUsers.length}
               </strong>
-              <span>exemptés</span>
+              <span>ont fini</span>
             </div>
             <div>
               <strong className="tabular" style={{ color: 'var(--emerald)' }}>
@@ -183,140 +205,7 @@ export function RemindersView({
           </div>
         </div>
 
-        <div className="simulator-bar">
-          <span className="simulator-label">Aperçu d'un autre jour (test) :</span>
-          <div className="segmented is-wrap" role="group" aria-label="Simulateur de jour">
-            {DAY_NAMES_SHORT.map((short, idx) => (
-              <button
-                key={short}
-                type="button"
-                className={`seg-btn ${evaluation.activeDayIndex === idx ? 'is-active' : ''}`}
-                onClick={() => onSimulateDay(idx)}
-              >
-                {short}
-                {settings.releaseSuggestionDay === idx
-                  ? ' ?'
-                  : settings.reminderDays.includes(idx)
-                  ? ' •'
-                  : ''}
-              </button>
-            ))}
-          </div>
-          {simulatedDayOffset !== null && (
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              onClick={() => onSimulateDay(null)}
-            >
-              <RotateCcw size={13} />
-              <span>Jour réel</span>
-            </button>
-          )}
-        </div>
       </div>
-
-      {/* Admin quick broadcast real in-app notifications */}
-      {isAdmin && (
-        <div className="card-box" style={{ marginBottom: 18 }}>
-          <div className="automation-head">
-            <div>
-              <h3 className="card-box-title">Automatisation serveur (pg_cron + Push + WhatsApp)</h3>
-              <p className="card-box-sub">
-                Chaque heure (UTC/Dakar), le serveur vérifie les règles de ce Khatm et envoie automatiquement les rappels prévus.
-              </p>
-            </div>
-            <span className="status-pill is-live">
-              <Clock size={12} />
-              <span>Cron actif</span>
-            </span>
-          </div>
-
-          <div className="automation-meta-row">
-            <div className="form-field" style={{ marginBottom: 0, minWidth: 160 }}>
-              <label htmlFor="rules-hour" className="form-label" style={{ fontSize: '0.78rem' }}>
-                Heure d’envoi auto (Dakar/UTC)
-              </label>
-              <select
-                id="rules-hour"
-                className="select"
-                value={String(settings.reminderHour)}
-                onChange={(e) => onUpdateSettings({ reminderHour: Number(e.target.value) })}
-              >
-                {[6, 7, 8, 9, 10, 12, 14, 16, 18, 19, 20, 21].map((h) => (
-                  <option key={h} value={h}>
-                    {String(h).padStart(2, '0')}:00
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <button
-              type="button"
-              className="btn-primary btn-sm"
-              disabled={autoRunBusy}
-              onClick={onTriggerAutoReminders}
-            >
-              <Send size={14} />
-              <span>{autoRunBusy ? 'Envoi auto...' : 'Lancer les rappels auto maintenant'}</span>
-            </button>
-          </div>
-
-          {cronRuns.length > 0 && (
-            <div className="cron-runs-mini">
-              {cronRuns.slice(0, 3).map((r) => (
-                <div key={r.id} className="cron-run-chip">
-                  <strong>{r.mode}</strong>
-                  <span>{r.runDate}</span>
-                  <span>
-                    {r.inAppSent} in-app · {r.pushSent} push
-                    {r.whatsappSent > 0 ? ` · ${r.whatsappSent} WA` : ''}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="automation-divider" />
-
-          <h4 className="card-box-title" style={{ fontSize: 'var(--text-sm)', marginBottom: 6 }}>
-            Envoi manuel rapide (in-app)
-          </h4>
-          <div className="broadcast-grid">
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              onClick={() => onSendInAppNotifications('all')}
-            >
-              <Send size={14} />
-              <span>Rappel à tous</span>
-            </button>
-            <button
-              type="button"
-              className="btn-amber btn-sm"
-              onClick={() => onSendInAppNotifications('pending')}
-            >
-              <BellRing size={14} />
-              <span>Non validés ({evaluation.candidates.length})</span>
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              onClick={() => onSendInAppNotifications('release_suggestion')}
-            >
-              <HandHeart size={14} />
-              <span>Suggestion de libération</span>
-            </button>
-            <button
-              type="button"
-              className="btn-primary btn-sm"
-              onClick={() => onSendInAppNotifications('available_juz')}
-            >
-              <Send size={14} />
-              <span>Proposer juz libres</span>
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Released for help */}
       {evaluation.releasedForHelpJuz.length > 0 && (
@@ -326,7 +215,7 @@ export function RemindersView({
             <div>
               <strong>Juz libérés pour l'entraide ({evaluation.releasedForHelpJuz.length})</strong>
               <span>
-                Proposés automatiquement aux membres du Khatm pour compléter avant {evaluation.closingDateLabel}.
+                À reprendre par un autre lecteur avant la clôture ({evaluation.closingDateLabel})
               </span>
             </div>
           </div>
@@ -408,11 +297,12 @@ export function RemindersView({
                         )}
                       </div>
 
-                      {evaluation.isReleaseSuggestionDay &&
+                      {!preview &&
+                        evaluation.isReleaseSuggestionDay &&
                         cand.unconfirmedReleaseJuz.length > 0 &&
                         (cand.user.id === currentUserId || isAdmin) && (
                           <div className="friday-inline-row">
-                            <span>Peut-il terminer avant {evaluation.closingDateLabel} ?</span>
+                            <span>Lecture terminée avant {evaluation.closingDateLabel} ?</span>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               {cand.unconfirmedReleaseJuz.map((jNum) => (
                                 <div key={jNum} style={{ display: 'flex', gap: 5 }}>
@@ -439,7 +329,7 @@ export function RemindersView({
                       {isOpen && <p className="reminder-preview">{cand.whatsappMessage}</p>}
 
                       <div className="reminder-actions">
-                        {(isAdmin || cand.user.id === currentUserId) && cand.user.phone && (
+                        {!preview && isAdmin && cand.user.id !== currentUserId && cand.user.phone && (
                           <a
                             href={buildWhatsAppUrl(cand.user.phone, cand.whatsappMessage)}
                             target="_blank"
@@ -457,7 +347,7 @@ export function RemindersView({
                           className="btn-secondary btn-sm"
                           onClick={() => {
                             onCopyText(cand.whatsappMessage, `Rappel copié pour ${cand.user.name}.`);
-                            if (isAdmin || cand.user.id === currentUserId) {
+                            if (!preview && isAdmin && cand.user.id !== currentUserId) {
                               onLogReminder(cand.user, cand.pendingJuz, 'clipboard');
                             }
                           }}
@@ -466,23 +356,24 @@ export function RemindersView({
                           <span>Copier</span>
                         </button>
 
-                        {(isAdmin || cand.user.id === currentUserId) && (
+                        {!preview && isAdmin && cand.user.id !== currentUserId && (
                           <button
                             type="button"
                             className="btn-secondary btn-sm"
                             onClick={() => onLogReminder(cand.user, cand.pendingJuz, 'manual')}
                           >
                             <Check size={13} />
-                            <span>{cand.alreadyRemindedThisWeek ? 'Rappelé' : 'Marquer'}</span>
+                            <span>{cand.alreadyRemindedThisWeek ? 'Marquer une nouvelle relance' : 'Marquer comme relancé'}</span>
                           </button>
                         )}
 
                         <button
                           type="button"
                           className="btn-secondary btn-sm"
+                          aria-expanded={isOpen}
                           onClick={() => setExpandedId(isOpen ? null : cand.user.id)}
                         >
-                          {isOpen ? 'Masquer' : 'Aperçu'}
+                          {isOpen ? 'Masquer le message' : 'Voir le message'}
                         </button>
                       </div>
                     </div>
@@ -517,8 +408,59 @@ export function RemindersView({
             </div>
           )}
 
+          {isAdmin && !preview && (
+            <div className="card-box">
+              <h3 className="card-box-title">Envoyer une notification</h3>
+              <p className="card-box-sub">Elle s’affiche dans l’app des lecteurs concernés, tout de suite.</p>
+              <div className="broadcast-grid">
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => onSendInAppNotifications('all')}
+                >
+                  <Send size={14} />
+                  <span>Tous les membres</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary btn-sm"
+                  onClick={() => onSendInAppNotifications('pending')}
+                >
+                  <BellRing size={14} />
+                  <span>Lecteurs en cours ({evaluation.candidates.length})</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => onSendInAppNotifications('release_suggestion')}
+                >
+                  <HandHeart size={14} />
+                  <span>Demander qui peut finir</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => onSendInAppNotifications('available_juz')}
+                >
+                  <Send size={14} />
+                  <span>Proposer les juz libérés</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="card-box">
-            <h3 className="card-box-title">Message groupé prêt à copier</h3>
+            <div className="card-box-head">
+              <h3 className="card-box-title">Message pour le groupe</h3>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => onCopyText(evaluation.groupMessage, 'Message groupé copié.')}
+              >
+                <Copy size={14} />
+                <span>Copier</span>
+              </button>
+            </div>
             <p className="reminder-preview" style={{ marginTop: 10 }}>
               {evaluation.groupMessage}
             </p>
@@ -528,8 +470,27 @@ export function RemindersView({
         <div className="stack">
           <div className="card-box">
             <h3 className="card-box-title">
-              Règles du Khatm {!isAdmin ? '(lecture seule)' : ''}
+              Règles automatiques {!isAdmin ? '(lecture seule)' : ''}
             </h3>
+
+            <div className="setting-row" style={{ marginBottom: 12 }}>
+              <div>
+                <div className="setting-label">Rappels automatiques</div>
+                <div className="setting-hint">
+                  {settings.enabled ? 'Envoyés les jours choisis ci-dessous.' : 'Aucun rappel ne part pour ce Khatm.'}
+                </div>
+              </div>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  aria-label="Rappels automatiques"
+                  disabled={!isAdmin}
+                  checked={settings.enabled}
+                  onChange={(e) => onUpdateSettings({ enabled: e.target.checked })}
+                />
+                <span className="switch-track"><span className="switch-thumb" /></span>
+              </label>
+            </div>
 
             <div className="form-field" style={{ marginBottom: 12 }}>
               <span className="form-label">Durée du cycle</span>
@@ -539,6 +500,7 @@ export function RemindersView({
                     key={p.days}
                     type="button"
                     disabled={!isAdmin}
+                    aria-pressed={durationDays === p.days}
                     className={`choice-pill ${durationDays === p.days ? 'is-active' : ''}`}
                     onClick={() => onUpdateSettings({ durationDays: p.days })}
                   >
@@ -549,13 +511,14 @@ export function RemindersView({
             </div>
 
             <div className="form-field" style={{ marginBottom: 12 }}>
-              <span className="form-label">Jours de rappel (non validés)</span>
+              <span className="form-label">Jours de rappel (lecteurs en cours)</span>
               <div className="day-chip-row">
                 {DAY_NAMES_SHORT.map((short, idx) => (
                   <button
                     key={short}
                     type="button"
                     disabled={!isAdmin}
+                    aria-pressed={settings.reminderDays.includes(idx)}
                     className={`day-chip ${settings.reminderDays.includes(idx) ? 'is-active' : ''}`}
                     onClick={() => toggleReminderDay(idx)}
                   >
@@ -573,6 +536,7 @@ export function RemindersView({
                     key={`ra-${short}`}
                     type="button"
                     disabled={!isAdmin}
+                    aria-pressed={settings.remindAllDays.includes(idx)}
                     className={`day-chip ${settings.remindAllDays.includes(idx) ? 'is-all' : ''}`}
                     onClick={() => toggleRemindAllDay(idx)}
                   >
@@ -608,7 +572,7 @@ export function RemindersView({
 
             <div className="setting-row">
               <div>
-                <div className="setting-label">Auto-libération si non confirmé</div>
+                <div className="setting-label">Libération automatique si non confirmé</div>
                 <div className="setting-hint">
                   Libère automatiquement le juz le jour choisi à l’heure limite.
                 </div>
@@ -616,6 +580,7 @@ export function RemindersView({
               <label className="switch">
                 <input
                   type="checkbox"
+                  aria-label="Libération automatique si non confirmé"
                   disabled={!isAdmin || settings.releaseSuggestionDay === null}
                   checked={settings.autoReleaseEnabled}
                   onChange={(e) => onUpdateSettings({ autoReleaseEnabled: e.target.checked })}
@@ -627,7 +592,7 @@ export function RemindersView({
             {settings.autoReleaseEnabled && (
               <div className="form-field" style={{ marginTop: 8, marginBottom: 10 }}>
                 <label htmlFor="rules-autorelease-hour" className="form-label" style={{ fontSize: '0.78rem' }}>
-                  Heure limite d’auto-libération (UTC/Dakar)
+                  Heure limite (heure de Dakar)
                 </label>
                 <select
                   id="rules-autorelease-hour"
@@ -663,7 +628,7 @@ export function RemindersView({
                 <option value="none">Sans limite</option>
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <option key={n} value={n}>
-                    Max {n} juz / lecteur
+                    {n} juz au plus
                   </option>
                 ))}
               </select>
@@ -672,11 +637,12 @@ export function RemindersView({
             <div className="setting-row">
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <Smartphone size={15} color="var(--emerald)" />
-                <span className="setting-label">Push / In-app</span>
+                <span className="setting-label">Notifications sur téléphone</span>
               </div>
               <label className="switch">
                 <input
                   type="checkbox"
+                  aria-label="Notifications sur téléphone"
                   disabled={!isAdmin}
                   checked={settings.pushRemindersEnabled}
                   onChange={(e) => onUpdateSettings({ pushRemindersEnabled: e.target.checked })}
@@ -697,10 +663,10 @@ export function RemindersView({
                   <Smartphone size={14} />
                   <span>
                     {pushBusy
-                      ? 'Mise à jour...'
+                      ? 'Mise à jour…'
                       : pushSubscribed
-                      ? 'Désactiver le Push sur cet appareil'
-                      : 'Activer les notifications Push téléphone'}
+                      ? 'Désactiver les notifications sur cet appareil'
+                      : 'Activer les notifications sur ce téléphone'}
                   </span>
                 </button>
               )}
@@ -724,14 +690,14 @@ export function RemindersView({
                 onClick={onTestBrowserNotification}
               >
                 <BellRing size={14} />
-                <span>Tester une notification locale</span>
+                <span>Tester une notification</span>
               </button>
             </div>
           </div>
 
           <div className="card-box">
             <h3 className="card-box-title">
-              Exemptés & volontaires ({evaluation.exemptUsers.length})
+              Ont tout validé ({evaluation.exemptUsers.length})
             </h3>
             {evaluation.exemptUsers.length === 0 ? (
               <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
@@ -745,7 +711,7 @@ export function RemindersView({
                       <CheckCircle2 size={16} color="var(--gold)" />
                       <strong>{user.name}</strong>
                     </div>
-                    <span className="tabular" style={{ color: '#6b4f18', fontWeight: 600 }}>
+                    <span className="tabular" style={{ color: 'var(--gold-text)', fontWeight: 600 }}>
                       Juz {completedJuz.join(', ')}
                     </span>
                   </div>
@@ -754,8 +720,79 @@ export function RemindersView({
             )}
           </div>
 
-          <div className="card-box">
-            <h3 className="card-box-title">Journal ({cycleLogs.length})</h3>
+          {isAdmin && (
+            <details className="card-box is-fold">
+              <summary>Heure d’envoi et derniers envois</summary>
+              <div className="automation-meta-row">
+                <div className="form-field" style={{ marginBottom: 0, minWidth: 160 }}>
+                  <label htmlFor="rules-hour" className="form-label" style={{ fontSize: '0.78rem' }}>
+                    Heure d’envoi (heure de Dakar)
+                  </label>
+                  <select
+                    id="rules-hour"
+                    className="select"
+                    value={String(settings.reminderHour)}
+                    onChange={(e) => onUpdateSettings({ reminderHour: Number(e.target.value) })}
+                  >
+                    {[6, 7, 8, 9, 10, 12, 14, 16, 18, 19, 20, 21].map((h) => (
+                      <option key={h} value={h}>
+                        {String(h).padStart(2, '0')}:00
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  disabled={autoRunBusy}
+                  onClick={onTriggerAutoReminders}
+                >
+                  <Send size={14} />
+                  <span>{autoRunBusy ? 'Envoi…' : 'Envoyer les rappels du jour'}</span>
+                </button>
+              </div>
+
+              {cronRuns.length > 0 && (
+                <div className="cron-runs-mini">
+                  {cronRuns.slice(0, 3).map((r) => (
+                    <div key={r.id} className="cron-run-chip">
+                      <strong>{RUN_LABELS[r.mode] ?? 'Rappel'}</strong>
+                      <span>{formatShortDate(fromDateId(r.runDate))}</span>
+                      <span>
+                        {r.inAppSent} dans l’app, {r.pushSent} sur téléphone
+                        {r.whatsappSent > 0 ? `, ${r.whatsappSent} sur WhatsApp` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </details>
+          )}
+
+          {isAdmin && (
+            <details className="card-box is-fold" open={preview}>
+              <summary>Aperçu d’un autre jour</summary>
+              <div className="simulator-bar">
+                <div className="segmented is-wrap" role="group" aria-label="Simulateur de jour">
+                  {DAY_NAMES_SHORT.map((short, idx) => (
+                    <button
+                      key={short}
+                      type="button"
+                      aria-pressed={evaluation.activeDayIndex === idx}
+                      className={`seg-btn ${evaluation.activeDayIndex === idx ? 'is-active' : ''}`}
+                      onClick={() => onSimulateDay(idx)}
+                    >
+                      {short}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </details>
+          )}
+
+          <details className="card-box is-fold">
+            <summary>Journal ({cycleLogs.length})</summary>
             {cycleLogs.length === 0 ? (
               <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
                 Aucun événement sur ce cycle.
@@ -766,16 +803,16 @@ export function RemindersView({
                   <div key={log.id} className="log-row">
                     <div>
                       <strong>{log.userName}</strong>
-                      {log.juzNumbers.length > 0 ? ` · Juz ${log.juzNumbers.join(', ')}` : ''}
+                      {log.juzNumbers.length > 0 ? `, juz ${log.juzNumbers.join(', ')}` : ''}
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        {formatTimeStamp(log.sentAt)} · {log.detail || log.channel}
+                        {formatTimeStamp(log.sentAt)}, {log.detail || CHANNEL_LABELS[log.channel]}
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
             )}
-          </div>
+          </details>
         </div>
       </div>
     </section>

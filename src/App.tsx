@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Award, BellRing, CheckCircle2, Copy, HandHeart, MessageCircle, Phone } from 'lucide-react';
+import { Award, BellRing, Copy, HandHeart, MessageCircle, Phone } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { CommunitiesHub } from './components/CommunitiesHub';
 import { CycleBanner } from './components/CycleBanner';
 import { HeaderBar } from './components/HeaderBar';
 import { JuzBoard } from './components/JuzBoard';
+import { Toasts, type ToastItem } from './components/Toasts';
 
 const BackofficeModal = lazy(() =>
   import('./components/BackofficeModal').then((m) => ({ default: m.BackofficeModal }))
@@ -102,17 +103,12 @@ import {
   normalizePhone,
 } from './utils/phone';
 import { evaluateReminders } from './utils/reminders';
+import { readRoute, writeRoute } from './utils/route';
 import { exportAppStateAsJson } from './utils/storage';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
-
-interface ToastItem {
-  id: string;
-  message: string;
-  tone?: 'default' | 'gold' | 'error';
 }
 
 function makeId(prefix: string): string {
@@ -144,6 +140,8 @@ export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const userId = session?.user?.id ?? null;
   const dataLoading = userId !== null && loadedUserId !== userId;
 
@@ -151,10 +149,13 @@ export function App() {
   const [communities, setCommunities] = useState<Community[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
-  const [activeCommunityId, setActiveCommunityId] = useState<string | null>(null);
+  const [initialRoute] = useState(() => readRoute(window.location.search));
+  const [activeCommunityId, setActiveCommunityId] = useState<string | null>(
+    initialRoute.communityId
+  );
   const [simulatedDayByComm, setSimulatedDayByComm] = useState<Record<string, number | null>>({});
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('board');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
   const [filter, setFilter] = useState<JuzFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -187,16 +188,20 @@ export function App() {
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [backofficeOpen, setBackofficeOpen] = useState(false);
   const refreshTimerRef = useRef<number | null>(null);
+  const lastLoadRef = useRef(0);
+  const busyJuzRef = useRef(new Set<string>());
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   const showToast = useCallback(
     (message: string, tone: 'default' | 'gold' | 'error' = 'default') => {
       const id = makeId('toast');
       setToasts((prev) => [...prev.slice(-1), { id, message, tone }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      window.setTimeout(() => dismissToast(id), tone === 'error' ? 9000 : 4500);
     },
-    []
+    [dismissToast]
   );
 
   // Listen to real Supabase Auth session
@@ -208,9 +213,9 @@ export function App() {
       setAuthReady(true);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
-      if (!nextSession) {
+      if (event === 'SIGNED_OUT') {
         setUsers([]);
         setCommunities([]);
         setActiveCommunityId(null);
@@ -234,6 +239,8 @@ export function App() {
     if (!userId) return;
     try {
       const res = await fetchWorkspaceData();
+      lastLoadRef.current = Date.now();
+      setLoadError('');
       setUsers(res.users);
       setCommunities(res.communities);
       setNotifications(res.notifications);
@@ -249,13 +256,14 @@ export function App() {
     fetchWorkspaceData()
       .then((res) => {
         if (!active) return;
+        lastLoadRef.current = Date.now();
+        setLoadError('');
         setUsers(res.users);
         setCommunities(res.communities);
         setNotifications(res.notifications);
       })
       .catch((err) => {
-        if (!active) return;
-        showToast(extractErrorMessage(err), 'error');
+        if (active) setLoadError(extractErrorMessage(err));
       })
       .finally(() => {
         if (active) setLoadedUserId(userId);
@@ -263,7 +271,23 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [userId, showToast]);
+  }, [userId, loadAttempt]);
+
+  // Au retour sur l'app (téléphone déverrouillé, réseau retrouvé), le temps réel a pu rater des changements
+  useEffect(() => {
+    if (!userId) return;
+    const onResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      setClockTick(Date.now());
+      if (lastLoadRef.current > 0 && Date.now() - lastLoadRef.current > 30_000) void refreshData();
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onResume);
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('online', onResume);
+    };
+  }, [userId, refreshData]);
 
   // Realtime updates across devices
   useEffect(() => {
@@ -415,6 +439,82 @@ export function App() {
     [communities, activeCommunityId]
   );
 
+  const goToHub = useCallback(() => {
+    setActiveCommunityId(null);
+    setSelectedJuzNumber(null);
+  }, []);
+
+  // L'adresse suit l'écran ouvert : « Retour » et l'actualisation retrouvent la même page
+  useEffect(() => {
+    const next = writeRoute(window.location.search, { communityId: activeCommunityId, tab: activeTab });
+    const current = writeRoute(window.location.search, readRoute(window.location.search));
+    if (next === current) return;
+    window.history.pushState(null, '', `${window.location.pathname}${next}`);
+    window.scrollTo(0, 0);
+  }, [activeCommunityId, activeTab]);
+
+  // Khatm quitté, supprimé, ou lien vers un groupe dont on n'est pas membre
+  const communityMissing =
+    activeCommunityId !== null && userId !== null && loadedUserId === userId && !loadError && !activeCommunity;
+  useEffect(() => {
+    if (!communityMissing) return;
+    const timer = window.setTimeout(() => {
+      const hub = writeRoute(window.location.search, { communityId: null, tab: 'board' });
+      window.history.replaceState(null, '', `${window.location.pathname}${hub}`);
+      goToHub();
+      showToast('Ce Khatm n’existe plus ou tu n’en fais pas partie.', 'error');
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [communityMissing, goToHub, showToast]);
+
+  const overlayOpen =
+    notifDrawerOpen || selectedJuzNumber !== null || claimModal.open || closeModalOpen || settingsOpen || backofficeOpen;
+
+  // « Retour » ferme d'abord la fenêtre ouverte, puis change d'écran
+  useEffect(() => {
+    const onPopState = () => {
+      if (overlayOpen) {
+        setNotifDrawerOpen(false);
+        setSelectedJuzNumber(null);
+        setClaimModal({ open: false, readerId: null });
+        setCloseModalOpen(false);
+        setSettingsOpen(false);
+        setBackofficeOpen(false);
+        const here = writeRoute(window.location.search, { communityId: activeCommunityId, tab: activeTab });
+        window.history.pushState(null, '', `${window.location.pathname}${here}`);
+        return;
+      }
+      const route = readRoute(window.location.search);
+      setActiveCommunityId(route.communityId);
+      setActiveTab(route.tab);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [overlayOpen, activeCommunityId, activeTab]);
+
+  // Clic sur une notification Push alors que l'app est déjà ouverte
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== 'al-kamil-open' || typeof event.data.url !== 'string') return;
+      const url = new URL(event.data.url, window.location.origin);
+      const route = readRoute(url.search);
+      if (!route.communityId) return;
+      setSelectedJuzNumber(null);
+      setActiveCommunityId(route.communityId);
+      setActiveTab(route.tab);
+      void refreshData();
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [refreshData]);
+
+  useEffect(() => {
+    document.title = activeCommunity
+      ? `${activeCommunity.name} · Al-Kamil`
+      : 'Al-Kamil · Lecture collective du Coran par Khatm et Juz';
+  }, [activeCommunity]);
+
   const simulatedDayOffset = activeCommunity ? (simulatedDayByComm[activeCommunity.id] ?? null) : null;
 
   const usersById = useMemo(() => {
@@ -438,21 +538,7 @@ export function App() {
     [activeCommunity, currentUser]
   );
 
-  const effectiveNow = useMemo(() => {
-    if (!activeCommunity) return new Date(clockTick);
-    return getEffectiveNow(
-      activeCommunity.currentWeekId,
-      simulatedDayOffset,
-      new Date(clockTick),
-      activeCommunity.durationDays
-    );
-  }, [activeCommunity, simulatedDayOffset, clockTick]);
-
-  const activeDayIndex = activeCommunity
-    ? simulatedDayOffset !== null
-      ? simulatedDayOffset
-      : effectiveNow.getDay()
-    : 0;
+  const now = useMemo(() => new Date(clockTick), [clockTick]);
 
   const communityMembers = useMemo(() => {
     if (!activeCommunity) return [];
@@ -464,21 +550,36 @@ export function App() {
     return list;
   }, [activeCommunity, users, currentUser]);
 
-  const evaluation = useMemo(() => {
-    if (!activeCommunity) return null;
-    return evaluateReminders(
-      activeCommunity.name,
-      communityMembers,
-      activeCommunity.assignments,
-      activeCommunity.reminderLogs,
-      activeCommunity.reminderSettings,
-      activeCommunity.currentWeekId,
-      activeCommunity.durationDays,
-      activeDayIndex,
-      effectiveNow,
-      activeCommunity.mutedMemberUserIds
+  const evaluateAt = useCallback(
+    (community: Community, date: Date) =>
+      evaluateReminders(
+        community.name,
+        communityMembers,
+        community.assignments,
+        community.reminderLogs,
+        community.reminderSettings,
+        community.currentWeekId,
+        community.durationDays,
+        date.getDay(),
+        date,
+        community.mutedMemberUserIds
+      ),
+    [communityMembers]
+  );
+
+  const evaluation = useMemo(
+    () => (activeCommunity ? evaluateAt(activeCommunity, now) : null),
+    [activeCommunity, evaluateAt, now]
+  );
+
+  // L'aperçu d'un autre jour ne sert qu'à l'affichage : les actions gardent la vraie date
+  const previewEvaluation = useMemo(() => {
+    if (!activeCommunity || simulatedDayOffset === null) return null;
+    return evaluateAt(
+      activeCommunity,
+      getEffectiveNow(activeCommunity.currentWeekId, simulatedDayOffset, now, activeCommunity.durationDays)
     );
-  }, [activeCommunity, communityMembers, activeDayIndex, effectiveNow]);
+  }, [activeCommunity, evaluateAt, now, simulatedDayOffset]);
 
   const pendingMineByKey = useMemo(() => {
     const set = new Set<string>();
@@ -556,6 +657,12 @@ export function App() {
   const handleSendInAppNotifications = useCallback(
     async (mode: 'pending' | 'all' | 'release_suggestion' | 'available_juz') => {
       if (!activeCommunity || !currentUserIsAdmin) return;
+      if (
+        mode === 'all' &&
+        !window.confirm(`Envoyer une notification à tous les membres de « ${activeCommunity.name} » ?`)
+      ) {
+        return;
+      }
       try {
         const sent = await apiSendNotifications(activeCommunity.id, mode);
         await refreshData();
@@ -613,7 +720,7 @@ export function App() {
         const commId = await apiJoinByCode(code);
         await refreshData();
         handleSelectCommunity(commId);
-        showToast('Communauté rejointe en tant qu’invité.');
+        showToast('Tu as rejoint ce Khatm.', 'gold');
         return null;
       } catch (err) {
         return extractErrorMessage(err);
@@ -650,6 +757,11 @@ export function App() {
         return;
       }
 
+      // Un double appui validerait puis annulerait aussitôt
+      const busyKey = `${activeCommunity.id}:${juzNumber}`;
+      if (busyJuzRef.current.has(busyKey)) return;
+      busyJuzRef.current.add(busyKey);
+
       const nextCompleted = !target.completed;
       const nextTotal =
         activeCommunity.assignments.filter((a) => a.completed).length + (nextCompleted ? 1 : -1);
@@ -666,6 +778,9 @@ export function App() {
         }
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
+        await refreshData();
+      } finally {
+        busyJuzRef.current.delete(busyKey);
       }
     },
     [activeCommunity, currentUser, currentUserIsAdmin, usersById, refreshData, showToast]
@@ -690,6 +805,17 @@ export function App() {
   const handleToggleAdminRole = useCallback(
     async (targetUserId: string) => {
       if (!activeCommunity || !currentUserIsAdmin) return;
+      const targetName = usersById.get(targetUserId)?.name ?? 'ce membre';
+      const promote = !isCommunityAdmin(activeCommunity, targetUserId);
+      if (
+        !window.confirm(
+          promote
+            ? `Nommer ${targetName} admin ? Cette personne pourra attribuer les juz, retirer des membres et clôturer le tour.`
+            : `Retirer le rôle admin de ${targetName} ?`
+        )
+      ) {
+        return;
+      }
       try {
         const nextRole = await apiToggleAdminRole(activeCommunity.id, targetUserId);
         await refreshData();
@@ -720,21 +846,25 @@ export function App() {
         );
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
+        await refreshData();
       }
     },
     [activeCommunity, currentUser, refreshData, showToast]
   );
 
   const handleConfirmClaim = useCallback(
-    async (payload: { juzNumbers: number[]; userId: string }) => {
-      if (!activeCommunity) return;
+    async (payload: { juzNumbers: number[]; userId: string }): Promise<boolean> => {
+      if (!activeCommunity) return false;
       try {
         await apiClaimJuz(activeCommunity.id, payload.juzNumbers, payload.userId);
         await refreshData();
         const targetName = usersById.get(payload.userId)?.name ?? 'Lecteur';
         showToast(`${targetName} a pris ${formatJuzList(payload.juzNumbers)}.`);
+        return true;
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
+        await refreshData();
+        return false;
       }
     },
     [activeCommunity, usersById, refreshData, showToast]
@@ -832,13 +962,15 @@ export function App() {
         remindersMuted?: boolean;
         preferredReminderHour?: number | null;
       }
-    ) => {
+    ): Promise<boolean> => {
       try {
         await apiUpdateProfile(userId, patch);
         await refreshData();
         showToast('Profil mis à jour.');
+        return true;
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
+        return false;
       }
     },
     [refreshData, showToast]
@@ -850,7 +982,7 @@ export function App() {
       if (!currentUser) return;
       const e164 = normalizePhone(quickDialCode, quickPhoneLocal);
       if (!isValidE164(e164)) {
-        showToast('Numéro de téléphone invalide (ex: 77 123 45 67).', 'error');
+        showToast('Numéro WhatsApp invalide (ex : 77 123 45 67).', 'error');
         return;
       }
       setSavingQuickPhone(true);
@@ -926,11 +1058,20 @@ export function App() {
   const handleUpdateSettings = useCallback(
     async (patch: Partial<ReminderSettings> & { name?: string; durationDays?: number }) => {
       if (!activeCommunity || !currentUserIsAdmin) return;
+      if (
+        patch.durationDays &&
+        !window.confirm(
+          `Passer ce Khatm à ${formatDurationLabel(patch.durationDays)} ? La date de clôture du tour en cours change pour tout le monde.`
+        )
+      ) {
+        return;
+      }
       try {
         await apiUpdateCommunitySettings(activeCommunity.id, patch);
         await refreshData();
-        if (patch.name) showToast('Nom de la communauté mis à jour.');
+        if (patch.name) showToast('Nom du Khatm mis à jour.');
         else if (patch.durationDays) showToast('Durée du cycle mise à jour.');
+        else showToast('Règle enregistrée.');
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
       }
@@ -950,11 +1091,11 @@ export function App() {
       new Notification(`Al-Kamil · ${activeCommunity.name}`, {
         body: evaluation.candidates[0]
           ? `Rappel pour ${evaluation.candidates[0].user.name} : juz ${evaluation.candidates[0].pendingJuz.join(', ')} avant ${evaluation.closingDateLabel}.`
-          : 'Tous les juz validés : aucun rappel nécessaire.',
+          : 'Aucun rappel nécessaire pour le moment.',
       });
       showToast('Notification de test envoyée.');
     } else {
-      showToast('Autorisez les notifications dans votre navigateur.');
+      showToast('Autorise les notifications dans ton navigateur.', 'error');
     }
   }, [activeCommunity, evaluation, showToast]);
 
@@ -994,6 +1135,7 @@ export function App() {
 
   const handleTriggerAutoReminders = useCallback(async () => {
     if (!activeCommunity || !currentUserIsAdmin) return;
+    if (!window.confirm(`Envoyer maintenant les rappels du jour aux lecteurs de « ${activeCommunity.name} » ?`)) return;
     setAutoRunBusy(true);
     try {
       const res = await apiTriggerAutoReminders(activeCommunity.id, true);
@@ -1006,7 +1148,7 @@ export function App() {
         showToast('Aucun rappel à envoyer pour aujourd’hui.');
       } else {
         showToast(
-          `Envoi auto terminé : ${total('inApp')} in-app, ${total('pushed')} push${total('wa') > 0 ? `, ${total('wa')} WA` : ''}.`,
+          `Rappels envoyés : ${total('inApp')} dans l’app, ${total('pushed')} sur téléphone${total('wa') > 0 ? `, ${total('wa')} sur WhatsApp` : ''}.`,
           'gold'
         );
       }
@@ -1112,18 +1254,20 @@ export function App() {
   );
 
   const handleConfirmCloseRound = useCallback(
-    async (strategy: NextRoundStrategy) => {
+    async (strategy: NextRoundStrategy): Promise<boolean> => {
       if (!activeCommunity || !currentUserIsAdmin) {
         showToast('Seul l’admin peut clôturer le tour.', 'error');
-        return;
+        return false;
       }
       try {
         const nextRound = await apiCloseRound(activeCommunity.id, strategy);
         setSimulatedDayByComm((prev) => ({ ...prev, [activeCommunity.id]: null }));
         await refreshData();
-        showToast(`Tour clôturé. Bienvenue au tour #${nextRound}.`, 'gold');
+        showToast(`Tour clôturé. Bienvenue au tour ${nextRound}.`, 'gold');
+        return true;
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
+        return false;
       }
     },
     [activeCommunity, currentUserIsAdmin, refreshData, showToast]
@@ -1154,7 +1298,7 @@ export function App() {
     return (
       <div className="loading-screen">
         <div className="loading-spinner" />
-        <span>Vérification de la session...</span>
+        <span>Vérification de la session…</span>
       </div>
     );
   }
@@ -1164,16 +1308,7 @@ export function App() {
     return (
       <>
         <AuthScreen />
-        {toasts.length > 0 && (
-          <div className="toast-container" aria-live="polite">
-            {toasts.map((t) => (
-              <div key={t.id} className={`toast ${t.tone === 'gold' ? 'is-gold' : ''}`}>
-                <CheckCircle2 size={16} color={t.tone === 'error' ? '#f87171' : '#6ED4AE'} />
-                <span>{t.message}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <Toasts toasts={toasts} onDismiss={dismissToast} />
       </>
     );
   }
@@ -1182,7 +1317,30 @@ export function App() {
     return (
       <div className="loading-screen">
         <div className="loading-spinner" />
-        <span>Chargement de tes communautés...</span>
+        <span>Chargement de tes Khatms…</span>
+      </div>
+    );
+  }
+
+  // Sans cet écran, une panne ressemblerait à « Aucun Khatm » et ferait croire à une perte de données
+  if (loadError && communities.length === 0) {
+    return (
+      <div className="loading-screen" role="alert">
+        <strong>Tes Khatms n’ont pas pu être chargés</strong>
+        <span>{loadError} Tes lectures sont bien enregistrées.</span>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            setLoadedUserId(null);
+            setLoadAttempt((n) => n + 1);
+          }}
+        >
+          Réessayer
+        </button>
+        <button type="button" className="text-link-btn" onClick={() => void handleLogout()}>
+          Se déconnecter
+        </button>
       </div>
     );
   }
@@ -1194,7 +1352,7 @@ export function App() {
           <Phone size={18} style={{ flexShrink: 0 }} />
           <div className="phone-prompt-text">
             <strong>Ajoute ton numéro WhatsApp pour recevoir les rappels de lecture</strong>
-            <span>Obligatoire pour les nouveaux rappels. Visible uniquement par toi et tes Admins.</span>
+            <span>Ce sera aussi ton numéro de connexion. Visible par toi, les admins de tes Khatms et le gestionnaire.</span>
           </div>
         </div>
         <form className="phone-prompt-form" onSubmit={(e) => void handleSaveQuickPhone(e)}>
@@ -1223,7 +1381,7 @@ export function App() {
             />
           </div>
           <button type="submit" className="btn-amber btn-sm" disabled={savingQuickPhone}>
-            {savingQuickPhone ? 'Enregistrement...' : 'Enregistrer'}
+            {savingQuickPhone ? 'Enregistrement…' : 'Enregistrer'}
           </button>
         </form>
       </div>
@@ -1274,25 +1432,12 @@ export function App() {
             />
           )}
         </Suspense>
-        {toasts.length > 0 && (
-          <div className="toast-container" aria-live="polite">
-            {toasts.map((t) => (
-              <div key={t.id} className={`toast ${t.tone === 'gold' ? 'is-gold' : ''}`}>
-                <CheckCircle2 size={16} color={t.tone === 'error' ? '#f87171' : '#6ED4AE'} />
-                <span>{t.message}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <Toasts toasts={toasts} onDismiss={dismissToast} />
       </>
     );
   }
 
   // --- Screen 3: Active Kamil Community ---
-  const completedCount = activeCommunity.assignments.filter((a) => a.completed).length;
-  const assignedCount = activeCommunity.assignments.filter((a) => !!a.userId).length;
-  const availableCount = 30 - assignedCount;
-
   const myAssignments = activeCommunity.assignments.filter((a) => a.userId === currentUser.id);
   const myPending = myAssignments.filter((a) => !a.completed);
   const myUnconfirmedFriday = myPending.filter((a) => a.fridayConfirmed !== true);
@@ -1331,10 +1476,7 @@ export function App() {
         unreadNotifCount={unreadNotifCount}
         onOpenNotifications={() => setNotifDrawerOpen(true)}
         onLogout={() => void handleLogout()}
-        onBackToHub={() => {
-          setActiveCommunityId(null);
-          setSelectedJuzNumber(null);
-        }}
+        onBackToHub={goToHub}
         reminderCount={evaluation.candidates.length}
         isReminderAlert={evaluation.isReminderDay && evaluation.candidates.length > 0}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -1359,7 +1501,7 @@ export function App() {
                   disabled={pushBusy}
                   onClick={() => void handleTogglePushSubscription()}
                 >
-                  {pushBusy ? 'Activation...' : 'Activer'}
+                  {pushBusy ? 'Activation…' : 'Activer'}
                 </button>
                 <button
                   type="button"
@@ -1371,6 +1513,8 @@ export function App() {
               </div>
             </div>
           )}
+          {activeTab !== 'board' && <h1 className="sr-only">{activeCommunity.name}</h1>}
+          {activeTab === 'board' && (
           <CycleBanner
             communityName={activeCommunity.name}
             communityCode={activeCommunity.code}
@@ -1378,18 +1522,17 @@ export function App() {
             startDateId={activeCommunity.currentWeekId}
             durationDays={activeCommunity.durationDays}
             reminderSettings={activeCommunity.reminderSettings}
-            effectiveNow={effectiveNow}
-            activeDayOfWeek={activeDayIndex}
-            isSimulated={simulatedDayOffset !== null}
+            now={now}
             isAdmin={currentUserIsAdmin}
-            completedCount={completedCount}
-            assignedCount={assignedCount}
-            availableCount={availableCount}
+            assignments={activeCommunity.assignments}
+            currentUserId={currentUser.id}
+            onSelectJuz={setSelectedJuzNumber}
             onOpenCloseRound={() => setCloseModalOpen(true)}
             onCopyCode={() =>
               handleCopyText(activeCommunity.code, `Code « ${activeCommunity.code} » copié.`)
             }
           />
+          )}
 
           {activeTab === 'board' && closingSummary && (
             <div className="action-card is-closing" role="region" aria-label="Bilan de clôture">
@@ -1437,7 +1580,7 @@ export function App() {
                     className="btn-gold btn-sm"
                     onClick={() => setCloseModalOpen(true)}
                   >
-                    Ouvrir le tour #{activeCommunity.roundNumber + 1}
+                    Ouvrir le tour {activeCommunity.roundNumber + 1}
                   </button>
                 )}
               </div>
@@ -1447,9 +1590,9 @@ export function App() {
           {activeTab === 'board' && showReleaseQuestion && (
             <div className="action-card is-friday" role="region" aria-label="Suggestion de libération">
               <div className="action-card-body">
-                <strong>Suggestion de libération : peux-tu terminer avant {evaluation.closingDateLabel} ?</strong>
+                <strong>Peux-tu terminer avant {evaluation.closingDateLabel} ?</strong>
                 <span>
-                  Si tu ne peux pas terminer {formatJuzList(myUnconfirmedFriday.map((a) => a.juzNumber))}, libère-le pour notifier les autres lecteurs.
+                  Si tu ne peux pas terminer {formatJuzList(myUnconfirmedFriday.map((a) => a.juzNumber))}, tu peux {myUnconfirmedFriday.length > 1 ? 'les' : 'le'} libérer pour prévenir les autres lecteurs.
                 </span>
               </div>
               <div className="action-card-list">
@@ -1512,28 +1655,6 @@ export function App() {
             </div>
           )}
 
-          {activeTab === 'board' &&
-            !showReleaseQuestion &&
-            (evaluation.stage === 'remind_all' || evaluation.stage === 'pending') &&
-            evaluation.candidates.length > 0 && (
-              <div className="notice-banner" role="status">
-                <div className="notice-left">
-                  <BellRing size={19} style={{ flexShrink: 0 }} />
-                  <div className="notice-text">
-                    <strong>{evaluation.headline}</strong>
-                    <span>{evaluation.description}</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn-amber"
-                  onClick={() => setActiveTab('reminders')}
-                >
-                  Voir les rappels
-                </button>
-              </div>
-            )}
-
           {activeTab === 'board' && (
             <JuzBoard
               assignments={activeCommunity.assignments}
@@ -1547,6 +1668,25 @@ export function App() {
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               isReminderDay={evaluation.isReminderDay}
+              mutedUserIds={activeCommunity.mutedMemberUserIds}
+              notice={
+                currentUserIsAdmin &&
+                (evaluation.stage === 'remind_all' || evaluation.stage === 'pending') &&
+                evaluation.candidates.length > 0 ? (
+                  <div className="notice-banner">
+                    <div className="notice-left">
+                      <BellRing size={18} style={{ flexShrink: 0 }} />
+                      <div className="notice-text">
+                        <strong>Jour de rappel</strong>
+                        <span>{evaluation.description}</span>
+                      </div>
+                    </div>
+                    <button type="button" className="btn-amber" onClick={() => setActiveTab('reminders')}>
+                      Voir les rappels
+                    </button>
+                  </div>
+                ) : null
+              }
               onToggleComplete={(num) => void handleToggleComplete(num)}
               onLockedAttempt={handleLockedAttempt}
               onQuickTakeJuz={(num) => void handleQuickTakeJuz(num)}
@@ -1555,7 +1695,7 @@ export function App() {
             />
           )}
 
-          <Suspense fallback={<div className="panel empty-state"><span>Chargement...</span></div>}>
+          <Suspense fallback={<div className="panel empty-state"><span>Chargement…</span></div>}>
             {activeTab === 'participants' && (
               <ParticipantsView
                 community={activeCommunity}
@@ -1572,7 +1712,7 @@ export function App() {
                 onToggleAdminRole={(uid) => void handleToggleAdminRole(uid)}
                 onAddJuzForUser={(userId) => setClaimModal({ open: true, readerId: userId })}
                 onOpenClaimModal={() => setClaimModal({ open: true, readerId: currentUser.id })}
-                onUpdateUser={(uid, patch) => void handleUpdateUser(uid, patch)}
+                onUpdateUser={handleUpdateUser}
                 onLogReminder={(u, nums, ch) => void handleLogReminder(u, nums, ch)}
                 onRemoveMember={(u) => void handleRemoveMember(u)}
               />
@@ -1580,7 +1720,7 @@ export function App() {
 
             {activeTab === 'reminders' && (
               <RemindersView
-                evaluation={evaluation}
+                evaluation={previewEvaluation ?? evaluation}
                 settings={activeCommunity.reminderSettings}
                 durationDays={activeCommunity.durationDays}
                 simulatedDayOffset={simulatedDayOffset}
@@ -1620,7 +1760,7 @@ export function App() {
       <footer className="site-footer desktop-only">
         <div className="container footer-inner">
           <span>
-            Al-Kamil · {formatDurationLabel(activeCommunity.durationDays)} · Synchronisé en temps réel
+            Al-Kamil, lecture collective du Coran
           </span>
           <span className="arabic-footer" lang="ar">
             وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا
@@ -1639,11 +1779,11 @@ export function App() {
           isAdmin={currentUserIsAdmin}
           closingDateLabel={evaluation.closingDateLabel}
           initialReaderId={claimModal.readerId}
-          onConfirmClaim={(payload) => void handleConfirmClaim(payload)}
+          onConfirmClaim={handleConfirmClaim}
         />
 
         <JuzDetailDrawer
-          key={`drawer-${selectedAssignment?.juzNumber ?? 'closed'}-${selectedAssignment?.completed ? '1' : '0'}-${selectedAssignment?.halfDone ? 'h' : '0'}`}
+          key={`drawer-${selectedAssignment?.juzNumber ?? 'closed'}`}
           assignment={selectedAssignment}
           users={
             selectedAssignment?.userId &&
@@ -1677,7 +1817,7 @@ export function App() {
           communityName={activeCommunity.name}
           assignments={activeCommunity.assignments}
           usersById={usersById}
-          onConfirmCloseRound={(strategy) => void handleConfirmCloseRound(strategy)}
+          onConfirmCloseRound={handleConfirmCloseRound}
           onCopyText={handleCopyText}
         />
 
@@ -1693,7 +1833,7 @@ export function App() {
         />
 
         <SettingsModal
-          key={`settings-${settingsOpen}-${activeCommunity.name}-${activeCommunity.code}-${currentUser.name}-${currentUser.phone}-${currentUser.contactEmail}-${currentUser.preferredReminderHour ?? 'd'}`}
+          key={`settings-${settingsOpen}`}
           isOpen={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           communityName={activeCommunity.name}
@@ -1741,19 +1881,7 @@ export function App() {
         />
       </Suspense>
 
-      {toasts.length > 0 && (
-        <div className="toast-container" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.tone === 'gold' ? 'is-gold' : ''}`}>
-              <CheckCircle2
-                size={16}
-                color={t.tone === 'gold' ? '#E5C885' : t.tone === 'error' ? '#f87171' : '#6ED4AE'}
-              />
-              <span>{t.message}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      <Toasts toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

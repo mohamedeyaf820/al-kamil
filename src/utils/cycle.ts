@@ -63,10 +63,16 @@ export function formatDurationLabel(durationDays: number): string {
   return `${durationDays} jours`;
 }
 
+/** Nombre de jours calendaires entre deux dates, insensible aux changements d'heure. */
+function daysBetween(start: Date, end: Date): number {
+  const utc = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((utc(end) - utc(start)) / 86400000);
+}
+
 /** Début de la semaine du cycle qui contient `now` (utile pour les cycles de 2 semaines et plus). */
 export function getCurrentWeekStart(startDateId: string, durationDays: number, now: Date): Date {
   const start = fromDateId(startDateId);
-  const elapsed = Math.floor((now.getTime() - start.getTime()) / 86400000);
+  const elapsed = daysBetween(start, now);
   const clamped = Math.max(0, Math.min(Math.max(1, durationDays) - 1, elapsed));
   return addDays(start, Math.floor(clamped / 7) * 7);
 }
@@ -98,12 +104,13 @@ export interface CycleDaySlot {
   isRemindAllDay: boolean;
   isReleaseSuggestionDay: boolean;
   isClosingDay: boolean;
+  /** Jour affiché dans la semaine mais situé après la clôture. */
+  isOutside: boolean;
 }
 
 export function getWeeklyStripSlots(
   startDateId: string,
   durationDays: number,
-  activeDayOfWeek: number,
   reminderDays: number[],
   remindAllDays: number[],
   releaseSuggestionDay: number | null,
@@ -111,22 +118,25 @@ export function getWeeklyStripSlots(
 ): CycleDaySlot[] {
   const start = getCurrentWeekStart(startDateId, durationDays, now);
   const closingDateId = toDateId(getCycleEndDate(startDateId, durationDays));
+  const todayId = toDateId(now);
 
   return Array.from({ length: 7 }, (_, offset) => {
     const date = addDays(start, offset);
     const dow = date.getDay();
+    const dateId = toDateId(date);
     return {
       dayOfWeek: dow,
       shortName: DAY_NAMES_SHORT[dow],
       fullName: DAY_NAMES_FULL[dow],
       date,
       dayNumber: date.getDate(),
-      isPast: offset < ((activeDayOfWeek - start.getDay() + 7) % 7),
-      isToday: dow === activeDayOfWeek,
+      isPast: dateId < todayId,
+      isToday: dateId === todayId,
       isReminderDay: reminderDays.includes(dow),
       isRemindAllDay: remindAllDays.includes(dow),
       isReleaseSuggestionDay: releaseSuggestionDay === dow,
-      isClosingDay: toDateId(date) === closingDateId,
+      isClosingDay: dateId === closingDateId,
+      isOutside: dateId > closingDateId,
     };
   });
 }
@@ -212,7 +222,7 @@ export function getCycleProgressPct(
   now: Date
 ): { elapsedDay: number; pct: number } {
   const start = fromDateId(startDateId);
-  const diffDays = Math.floor((now.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+  const diffDays = daysBetween(start, now);
   const elapsedDay = Math.max(1, Math.min(durationDays, diffDays + 1));
   const pct = Math.round((elapsedDay / Math.max(1, durationDays)) * 100);
   return { elapsedDay, pct };

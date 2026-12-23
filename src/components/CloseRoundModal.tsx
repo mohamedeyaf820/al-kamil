@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Award, Copy, MessageCircle, RefreshCw, RotateCw, Trash2, X } from 'lucide-react';
 import type { JuzAssignment, NextRoundStrategy, UserProfile } from '../types/kamil';
 import { buildClosingSummary } from '../utils/closingSummary';
 import { formatCycleRange, formatDurationLabel } from '../utils/cycle';
+import { useDialog } from '../utils/useDialog';
 
 interface CloseRoundModalProps {
   isOpen: boolean;
@@ -13,7 +14,7 @@ interface CloseRoundModalProps {
   communityName: string;
   assignments: JuzAssignment[];
   usersById: Map<string, UserProfile>;
-  onConfirmCloseRound: (strategy: NextRoundStrategy) => void;
+  onConfirmCloseRound: (strategy: NextRoundStrategy) => Promise<boolean>;
   onCopyText: (text: string, feedback: string) => void;
 }
 
@@ -30,15 +31,9 @@ export function CloseRoundModal({
   onCopyText,
 }: CloseRoundModalProps) {
   const [strategy, setStrategy] = useState<NextRoundStrategy>('rotate');
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  const panelRef = useDialog<HTMLDivElement>(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -59,11 +54,11 @@ export function CloseRoundModal({
       aria-labelledby="close-modal-title"
       onClick={onClose}
     >
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
             <h2 id="close-modal-title" className="modal-title">
-              Clôture du tour #{roundNumber}
+              Clôturer le tour {roundNumber}
             </h2>
             <p className="modal-sub">
               {communityName} · {formatCycleRange(weekId, durationDays)}
@@ -101,8 +96,8 @@ export function CloseRoundModal({
             <div className="closing-thanks-list">
               <span className="closing-thanks-label">Lecteurs à remercier :</span>
               <div className="closing-thanks-chips">
-                {summary.thankedReaders.slice(0, 12).map((r) => (
-                  <span key={r.name} className="closing-reader-chip">
+                {summary.thankedReaders.slice(0, 12).map((r, i) => (
+                  <span key={`${r.name}-${i}`} className="closing-reader-chip">
                     {r.name} · <strong className="tabular">{r.count}</strong>
                   </span>
                 ))}
@@ -121,6 +116,7 @@ export function CloseRoundModal({
         <div className="stack" style={{ gap: 8, marginBottom: 16 }}>
           <button
             type="button"
+            aria-pressed={strategy === 'rotate'}
             className={`strategy-option ${strategy === 'rotate' ? 'is-selected' : ''}`}
             onClick={() => setStrategy('rotate')}
           >
@@ -135,6 +131,7 @@ export function CloseRoundModal({
 
           <button
             type="button"
+            aria-pressed={strategy === 'keep'}
             className={`strategy-option ${strategy === 'keep' ? 'is-selected' : ''}`}
             onClick={() => setStrategy('keep')}
           >
@@ -149,6 +146,7 @@ export function CloseRoundModal({
 
           <button
             type="button"
+            aria-pressed={strategy === 'reset'}
             className={`strategy-option ${strategy === 'reset' ? 'is-selected' : ''}`}
             onClick={() => setStrategy('reset')}
           >
@@ -189,12 +187,15 @@ export function CloseRoundModal({
           <button
             type="button"
             className="btn-primary"
-            onClick={() => {
-              onConfirmCloseRound(strategy);
-              onClose();
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const closed = await onConfirmCloseRound(strategy);
+              setBusy(false);
+              if (closed) onClose();
             }}
           >
-            Archiver et ouvrir le tour #{roundNumber + 1}
+            {busy ? 'Clôture en cours…' : `Archiver et ouvrir le tour ${roundNumber + 1}`}
           </button>
         </div>
       </div>

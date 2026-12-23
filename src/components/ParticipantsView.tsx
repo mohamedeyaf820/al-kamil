@@ -36,7 +36,7 @@ interface ParticipantsViewProps {
   onToggleAdminRole: (userId: string) => void;
   onAddJuzForUser: (userId: string) => void;
   onOpenClaimModal: () => void;
-  onUpdateUser: (userId: string, patch: { phone?: string; remindersMuted?: boolean }) => void;
+  onUpdateUser: (userId: string, patch: { phone?: string }) => Promise<boolean>;
   onLogReminder: (user: UserProfile, pendingJuz: number[], channel: 'whatsapp') => void;
   onRemoveMember: (user: UserProfile) => void;
 }
@@ -69,6 +69,10 @@ export function ParticipantsView({
   const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
   const [phoneDraft, setPhoneDraft] = useState('');
   const [phoneError, setPhoneError] = useState('');
+
+  // Pause générale ou « mode calme » sur ce Khatm
+  const isMuted = (user: UserProfile) =>
+    user.remindersMuted || community.mutedMemberUserIds.includes(user.id);
 
   const availableCount = assignments.filter((a) => !a.userId).length;
 
@@ -110,14 +114,14 @@ export function ParticipantsView({
         </button>
       </div>
 
-      {isAdmin && data.some((d) => d.pending.length > 0 && !d.user.remindersMuted && d.user.phone) && (
+      {isAdmin && data.some((d) => d.pending.length > 0 && !isMuted(d.user) && d.user.phone && d.user.id !== currentUserId) && (
         <div className="card-box" style={{ marginBottom: 16 }}>
           <h3 className="card-box-title" style={{ fontSize: 'var(--text-sm)', marginBottom: 8 }}>
-            À relancer maintenant (1 clic WhatsApp)
+            À relancer sur WhatsApp
           </h3>
           <div className="closing-share-actions">
             {data
-              .filter((d) => d.pending.length > 0 && !d.user.remindersMuted && d.user.phone)
+              .filter((d) => d.pending.length > 0 && !isMuted(d.user) && d.user.phone && d.user.id !== currentUserId)
               .map(({ user, pending }) => {
                 const pNums = pending.map((a) => a.juzNumber);
                 const msg = buildPersonalReminderMessage(
@@ -193,7 +197,7 @@ export function ParticipantsView({
                         </h3>
                         <span className={`role-tag is-compact ${memberIsAdmin ? 'is-admin' : 'is-guest'}`}>
                           {memberIsAdmin && <ShieldCheck size={11} />}
-                          <span>{isCreator ? 'Admin créateur' : memberIsAdmin ? 'Admin' : 'Invité'}</span>
+                          <span>{isCreator ? 'Créateur' : memberIsAdmin ? 'Admin' : 'Invité'}</span>
                         </span>
                       </div>
                       <div className="participant-meta tabular">
@@ -309,6 +313,7 @@ export function ParticipantsView({
                     <div style={{ display: 'flex', gap: 8 }}>
                       <input
                         type="tel"
+                        aria-label="Mon numéro WhatsApp"
                         className="input tabular"
                         placeholder="+221 77 123 45 67"
                         value={phoneDraft}
@@ -320,21 +325,23 @@ export function ParticipantsView({
                       <button
                         type="button"
                         className="btn-primary btn-sm"
-                        onClick={() => {
+                        onClick={async () => {
                           const e164 = normalizePhone(DEFAULT_DIAL_CODE, phoneDraft);
                           if (!isValidE164(e164)) {
                             setPhoneError('Numéro WhatsApp invalide (ex : +221 77 123 45 67).');
                             return;
                           }
-                          onUpdateUser(user.id, { phone: e164 });
                           setPhoneError('');
-                          setEditingPhoneId(null);
+                          if (await onUpdateUser(user.id, { phone: e164 })) setEditingPhoneId(null);
                         }}
                       >
-                        OK
+                        Enregistrer
                       </button>
                     </div>
-                    {phoneError && <p className="form-error" style={{ margin: 0 }}>{phoneError}</p>}
+                    <p className="setting-hint" style={{ margin: 0 }}>
+                      C’est aussi ton numéro de connexion.
+                    </p>
+                    {phoneError && <p role="alert" className="form-error" style={{ margin: 0 }}>{phoneError}</p>}
                   </div>
                 )}
 
@@ -346,9 +353,9 @@ export function ParticipantsView({
                   ) : allDone ? (
                     <span className="status-line is-ok">
                       <CheckCircle2 size={15} />
-                      <span>Exempté · Tout validé</span>
+                      <span>Tout validé</span>
                     </span>
-                  ) : user.remindersMuted ? (
+                  ) : isMuted(user) ? (
                     <span className="status-line is-muted">
                       <BellOff size={15} />
                       <span>Rappels en pause</span>
@@ -394,11 +401,11 @@ export function ParticipantsView({
                         }}
                       >
                         <Pencil size={13} />
-                        <span>{user.phone ? 'Num.' : '+ WA'}</span>
+                        <span>{user.phone ? 'Mon numéro' : 'Ajouter mon numéro'}</span>
                       </button>
                     )}
 
-                    {hasJuz && !allDone && !user.remindersMuted && (isAdmin || user.id === currentUserId) && user.phone && (
+                    {hasJuz && !allDone && !isMuted(user) && isAdmin && user.id !== currentUserId && user.phone && (
                       <a
                         href={buildWhatsAppUrl(user.phone, waMsg)}
                         target="_blank"

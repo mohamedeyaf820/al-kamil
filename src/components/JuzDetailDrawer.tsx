@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Bell, BookOpen, Check, Lock, MessageCircle, ShieldAlert, Trash2, X } from 'lucide-react';
 import { getJuzMeta } from '../data/juzCatalog';
 import type { JuzAssignment, ReminderStage, UserProfile } from '../types/kamil';
@@ -12,6 +12,7 @@ import {
   canValidateJuz,
 } from '../utils/permissions';
 import { buildPersonalReminderMessage, buildWhatsAppUrl } from '../utils/reminders';
+import { useDialog } from '../utils/useDialog';
 
 interface JuzDetailDrawerProps {
   assignment: JuzAssignment | null;
@@ -55,14 +56,7 @@ export function JuzDetailDrawer({
   const [note, setNote] = useState(assignment?.note ?? '');
   const [confirmAdminUnlock, setConfirmAdminUnlock] = useState(false);
 
-  useEffect(() => {
-    if (!assignment) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [assignment, onClose]);
+  const panelRef = useDialog<HTMLElement>(assignment !== null, onClose);
 
   if (!assignment) return null;
 
@@ -103,7 +97,7 @@ export function JuzDetailDrawer({
       aria-labelledby="drawer-juz-title"
       onClick={onClose}
     >
-      <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
+      <aside ref={panelRef} tabIndex={-1} className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header" style={{ marginBottom: 0 }}>
           <div>
             <h2 id="drawer-juz-title" className="modal-title tabular">
@@ -189,6 +183,7 @@ export function JuzDetailDrawer({
                 type="button"
                 className={`btn-sm ${assignment.halfDone ? 'btn-gold' : 'btn-secondary'}`}
                 style={{ width: '100%', justifyContent: 'center' }}
+                aria-pressed={assignment.halfDone}
                 onClick={() => onToggleHalfDone(assignment.juzNumber, !assignment.halfDone)}
               >
                 <BookOpen size={14} />
@@ -207,7 +202,7 @@ export function JuzDetailDrawer({
                   <div style={{ fontSize: 'var(--text-sm)' }}>
                     <strong>Protection Admin</strong>
                     <span style={{ display: 'block', color: 'var(--text-secondary)' }}>
-                      Cette validation est verrouillée. N'annulez qu'à la demande du lecteur (l'action sera journalisée).
+                      Cette validation est verrouillée. N'annule qu'à la demande du lecteur (l'action sera journalisée).
                     </span>
                   </div>
                 </div>
@@ -306,15 +301,15 @@ export function JuzDetailDrawer({
                   <textarea
                     id="drawer-note"
                     className="textarea"
-                    placeholder="Ex : j'ai lu la moitié..."
+                    placeholder="Ex : j'ai lu la moitié…"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
-                    onBlur={() => onUpdateNote(assignment.juzNumber, note.trim())}
                   />
                   <button
                     type="button"
                     className="btn-secondary btn-sm"
                     style={{ alignSelf: 'flex-start', marginTop: 4 }}
+                    disabled={note.trim() === assignment.note}
                     onClick={() => onUpdateNote(assignment.juzNumber, note.trim())}
                   >
                     Enregistrer la note
@@ -399,7 +394,7 @@ export function JuzDetailDrawer({
                   }}
                 >
                   <option value="" disabled>
-                    Choisir un lecteur...
+                    Choisir un lecteur…
                   </option>
                   {sortedUsers.map((u) => (
                     <option key={u.id} value={u.id}>

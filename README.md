@@ -1,6 +1,6 @@
 # Al-Kamil · Lecture collective du Coran par Juz
 
-Application web mobile-first multi-communautés propulsée par **React + TypeScript + Vite + Supabase (Auth, PostgreSQL, RLS, Realtime)** et polices **Plus Jakarta Sans** et **Scheherazade New** (arabe).
+Application web mobile-first multi-communautés propulsée par **React + TypeScript + Vite + Supabase (Auth, PostgreSQL, RLS, Realtime)** et polices **Plus Jakarta Sans** et **Scheherazade New** (arabe), servies par l'application elle-même.
 
 ## Fonctionnalités
 
@@ -35,3 +35,13 @@ cp .env.example .env
 npm install
 npm run dev
 ```
+
+## Tests
+
+```bash
+npm test                          # règles de cycle, de rappel et de téléphone
+npx playwright install chromium   # une seule fois
+npm run test:e2e                  # parcours complets et accessibilité, mobile et ordinateur
+```
+
+Les parcours utilisent un serveur Supabase simulé en mémoire (`e2e/mock.ts`) : ils ne touchent jamais la base de production.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Bell, ChevronDown, ChevronUp, Smartphone, X } from 'lucide-react';
 import type { CommunityRulesPayload } from '../types/kamil';
 import {
@@ -8,6 +8,7 @@ import {
   formatDayList,
   formatDurationLabel,
 } from '../utils/cycle';
+import { useDialog } from '../utils/useDialog';
 
 interface CreateCommunityModalProps {
   isOpen: boolean;
@@ -44,14 +45,7 @@ export function CreateCommunityModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  const panelRef = useDialog<HTMLDivElement>(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -91,7 +85,7 @@ export function CreateCommunityModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim().length < 3) {
-      setError('Donnez un nom clair à votre Khatm (au moins 3 caractères).');
+      setError('Donne un nom clair à ton Khatm (au moins 3 caractères).');
       return;
     }
     if (durationDays < 3 || durationDays > 180) {
@@ -129,7 +123,7 @@ export function CreateCommunityModal({
       aria-labelledby="create-khatm-title"
       onClick={onClose}
     >
-      <div className="modal-panel modal-panel-lg" onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} tabIndex={-1} className="modal-panel modal-panel-lg" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
             <h2 id="create-khatm-title" className="modal-title">
@@ -189,6 +183,7 @@ export function CreateCommunityModal({
                 <button
                   key={preset.days}
                   type="button"
+                  aria-pressed={!customMode && durationDays === preset.days}
                   className={`choice-pill ${!customMode && durationDays === preset.days ? 'is-active' : ''}`}
                   onClick={() => applyPreset(preset.days)}
                 >
@@ -198,6 +193,7 @@ export function CreateCommunityModal({
               ))}
               <button
                 type="button"
+                aria-pressed={customMode}
                 className={`choice-pill ${customMode ? 'is-active' : ''}`}
                 onClick={() => {
                   setCustomMode(true);
@@ -213,7 +209,7 @@ export function CreateCommunityModal({
           <div className="rules-summary-box">
             <strong>Résumé :</strong>{' '}
             <span>
-              Cycle de {formatDurationLabel(durationDays)} ({DAY_NAMES_FULL[startDayOfWeek]} →{' '}
+              Cycle de {formatDurationLabel(durationDays)} ({DAY_NAMES_FULL[startDayOfWeek]} à{' '}
               {DAY_NAMES_FULL[closingDayOfWeek]}). Rappels : {formatDayList(reminderDays)}
               {remindAllDays.length > 0 ? ` (tous : ${formatDayList(remindAllDays)})` : ''}.
               {releaseSuggestionDay !== null
@@ -249,8 +245,8 @@ export function CreateCommunityModal({
                     max={180}
                     className="input tabular"
                     style={{ maxWidth: 160 }}
-                    value={durationDays}
-                    onChange={(e) => setDurationDays(Number(e.target.value) || 7)}
+                    value={durationDays || ''}
+                    onChange={(e) => setDurationDays(Number(e.target.value))}
                   />
                 </div>
               )}
@@ -370,14 +366,14 @@ export function CreateCommunityModal({
             </div>
           )}
 
-          {error && <p className="form-error">{error}</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
 
           <div className="modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>
               Annuler
             </button>
             <button type="submit" className="btn-primary" disabled={busy}>
-              {busy ? 'Création...' : 'Créer ce Khatm'}
+              {busy ? 'Création…' : 'Créer ce Khatm'}
             </button>
           </div>
         </form>

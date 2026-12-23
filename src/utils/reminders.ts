@@ -96,14 +96,18 @@ export function buildGroupReminderMessage(
   durationDays: number,
   stage: ReminderStage,
   releasedJuz: number[],
-  availableCount: number
+  availableCount: number,
+  unfinishedCount: number
 ): string {
   const endDate = getCycleEndDate(startDateId, durationDays);
   const endLabel = `${DAY_NAMES_FULL[endDate.getDay()].toLowerCase()} ${formatShortDate(endDate)}`;
 
   if (candidates.length === 0 && releasedJuz.length === 0) {
-    if (availableCount === 0) {
+    if (unfinishedCount === 0) {
       return `Alhamdulillah ! Pour ${communityName}, les 30 juz sont tous validés pour ce cycle. Clôture prévue ${endLabel}.`;
+    }
+    if (availableCount === 0) {
+      return `Salam à tous. Les 30 juz de ${communityName} sont attribués, ${unfinishedCount} rest${unfinishedCount > 1 ? 'ent' : 'e'} à valider avant ${endLabel}.`;
     }
     return `Salam à tous. Aucun rappel en attente pour les juz attribués dans ${communityName}. Il reste ${availableCount} juz libre${availableCount > 1 ? 's' : ''} avant ${endLabel}.`;
   }
@@ -262,7 +266,8 @@ export function evaluateReminders(
     durationDays,
     stage,
     releasedForHelpJuz.map((a) => a.juzNumber),
-    availableCount
+    availableCount,
+    assignments.filter((a) => !a.completed).length
   );
 
   const helpOfferMessage =
@@ -285,29 +290,33 @@ export function evaluateReminders(
 
   if (!settings.enabled && stage !== 'closing') {
     headline = 'Rappels désactivés pour ce Khatm';
-    description = "L'admin peut réactiver les rappels personnalisés ci-dessous.";
+    description = "L'admin peut les réactiver dans les règles de rappel.";
   } else if (candidates.length === 0 && releasedForHelpJuz.length === 0) {
     headline = 'Aucun rappel en attente';
-    description = 'Tous les lecteurs ayant pris un juz ont validé leur lecture.';
+    const stillReading = assignments.filter((a) => a.userId && !a.completed).length;
+    description =
+      stillReading === 0
+        ? 'Tous les lecteurs ayant pris un juz ont validé leur lecture.'
+        : `${stillReading} juz encore en lecture, sans personne à relancer (rappels en pause ou ancien membre).`;
   } else if (stage === 'release_suggestion') {
-    headline = `Suggestion de libération (${DAY_NAMES_FULL[activeDayOfWeek]})`;
+    headline = `Jour du point avant clôture (${DAY_NAMES_FULL[activeDayOfWeek].toLowerCase()})`;
     description = `${candidates.length} lecteur${
       candidates.length > 1 ? 's doivent' : ' doit'
     } confirmer avant ${closingDateLabel}, ou libérer ${
       totalPendingJuz > 1 ? 'leurs juz' : 'leur juz'
     } pour les proposer à d'autres.`;
   } else if (stage === 'remind_all') {
-    headline = `Rappel collectif (${DAY_NAMES_FULL[activeDayOfWeek]})`;
-    description = `Message envoyé à tous les participants de ${communityName} (${candidates.length} encore en cours avant ${closingDateLabel}).`;
+    headline = `Rappel à tous (${DAY_NAMES_FULL[activeDayOfWeek].toLowerCase()})`;
+    description = `Tous les membres de ${communityName} sont prévenus aujourd’hui (${candidates.length} encore en cours, clôture ${closingDateLabel}).`;
   } else if (stage === 'pending') {
-    headline = `Rappel non validés (${DAY_NAMES_FULL[activeDayOfWeek]})`;
+    headline = `Jour de rappel (${DAY_NAMES_FULL[activeDayOfWeek].toLowerCase()})`;
     description = `${candidates.length} lecteur${candidates.length > 1 ? 's à relancer' : ' à relancer'} (${totalPendingJuz} juz restants). ${exemptUsers.length} lecteur${exemptUsers.length > 1 ? 's ont' : ' a'} déjà validé.`;
   } else if (stage === 'closing') {
     headline = `Clôture atteinte (${closingDateLabel})`;
     description = `${totalPendingJuz} juz encore non validé${totalPendingJuz > 1 ? 's' : ''} avant la fermeture de ce cycle.`;
   } else {
-    headline = `Règles du Khatm : ${formatDayList(allRuleDays)}`;
-    description = `${candidates.length} lecteur${candidates.length > 1 ? 's' : ''} en cours. Clôture prévue ${closingDateLabel}.`;
+    headline = `Pas de rappel aujourd’hui`;
+    description = `${candidates.length} lecteur${candidates.length > 1 ? 's' : ''} en cours (clôture ${closingDateLabel}). Jours de rappel : ${formatDayList(allRuleDays)}.`;
   }
 
   return {

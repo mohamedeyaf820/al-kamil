@@ -43,6 +43,8 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client && client.url.startsWith(self.location.origin)) {
+          // L'app ouvre le bon Khatm sans se recharger
+          client.postMessage({ type: 'al-kamil-open', url: targetUrl });
           return client.focus();
         }
       }
