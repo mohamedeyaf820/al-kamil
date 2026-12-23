@@ -3614,3 +3614,8 @@ body:has(.backdrop) .toast-container {
   font-size: var(--text-sm);
   font-weight: 600;
 }
+
+/* Une icône ne rétrécit jamais à côté d’un texte long */
+:where(button, a, div, span) > svg {
+  flex-shrink: 0;
+}

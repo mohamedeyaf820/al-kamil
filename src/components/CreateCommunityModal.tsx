@@ -154,7 +154,7 @@ export function CreateCommunityModal({
                   setName(e.target.value);
                   setError('');
                 }}
-                autoFocus
+                data-autofocus
                 required
               />
             </div>

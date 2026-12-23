@@ -23,7 +23,8 @@ export function useDialog<T extends HTMLElement>(
     if (!isOpen) return;
     const previous = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
-    if (panel && !panel.contains(previous)) panel.focus({ preventScroll: true });
+    // Avec autoFocus, le champ aurait déjà le focus ici et on ne saurait plus où le rendre
+    (panel?.querySelector<HTMLElement>('[data-autofocus]') ?? panel)?.focus({ preventScroll: true });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {

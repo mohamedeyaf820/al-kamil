@@ -105,6 +105,8 @@ export function RemindersView({
   onInstallPwa,
 }: RemindersViewProps) {
   const preview = simulatedDayOffset !== null;
+  /** L'aperçu ne doit rien envoyer ni modifier. */
+  const canEditRules = isAdmin && !preview;
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const cycleLogs = reminderLogs
@@ -233,6 +235,7 @@ export function RemindersView({
                 <button
                   type="button"
                   className="btn-primary btn-sm"
+                  disabled={preview}
                   onClick={() => onTakeFreedJuz(j.juzNumber)}
                 >
                   Reprendre
@@ -289,6 +292,7 @@ export function RemindersView({
                           <button
                             type="button"
                             className="btn-secondary btn-sm"
+                            disabled={preview}
                             onClick={() => onToggleUserMute(cand.user.id)}
                           >
                             <BellOff size={13} />
@@ -396,6 +400,7 @@ export function RemindersView({
                       <button
                         type="button"
                         className="btn-secondary btn-sm"
+                        disabled={preview}
                         onClick={() => onToggleUserMute(user.id)}
                       >
                         <BellRing size={13} />
@@ -484,7 +489,7 @@ export function RemindersView({
                 <input
                   type="checkbox"
                   aria-label="Rappels automatiques"
-                  disabled={!isAdmin}
+                  disabled={!canEditRules}
                   checked={settings.enabled}
                   onChange={(e) => onUpdateSettings({ enabled: e.target.checked })}
                 />
@@ -499,7 +504,7 @@ export function RemindersView({
                   <button
                     key={p.days}
                     type="button"
-                    disabled={!isAdmin}
+                    disabled={!canEditRules}
                     aria-pressed={durationDays === p.days}
                     className={`choice-pill ${durationDays === p.days ? 'is-active' : ''}`}
                     onClick={() => onUpdateSettings({ durationDays: p.days })}
@@ -517,7 +522,7 @@ export function RemindersView({
                   <button
                     key={short}
                     type="button"
-                    disabled={!isAdmin}
+                    disabled={!canEditRules}
                     aria-pressed={settings.reminderDays.includes(idx)}
                     className={`day-chip ${settings.reminderDays.includes(idx) ? 'is-active' : ''}`}
                     onClick={() => toggleReminderDay(idx)}
@@ -535,7 +540,7 @@ export function RemindersView({
                   <button
                     key={`ra-${short}`}
                     type="button"
-                    disabled={!isAdmin}
+                    disabled={!canEditRules}
                     aria-pressed={settings.remindAllDays.includes(idx)}
                     className={`day-chip ${settings.remindAllDays.includes(idx) ? 'is-all' : ''}`}
                     onClick={() => toggleRemindAllDay(idx)}
@@ -553,7 +558,7 @@ export function RemindersView({
               <select
                 id="rules-release-day"
                 className="select"
-                disabled={!isAdmin}
+                disabled={!canEditRules}
                 value={settings.releaseSuggestionDay === null ? 'none' : String(settings.releaseSuggestionDay)}
                 onChange={(e) =>
                   onUpdateSettings({
@@ -581,7 +586,7 @@ export function RemindersView({
                 <input
                   type="checkbox"
                   aria-label="Libération automatique si non confirmé"
-                  disabled={!isAdmin || settings.releaseSuggestionDay === null}
+                  disabled={!canEditRules || settings.releaseSuggestionDay === null}
                   checked={settings.autoReleaseEnabled}
                   onChange={(e) => onUpdateSettings({ autoReleaseEnabled: e.target.checked })}
                 />
@@ -597,7 +602,7 @@ export function RemindersView({
                 <select
                   id="rules-autorelease-hour"
                   className="select"
-                  disabled={!isAdmin}
+                  disabled={!canEditRules}
                   value={String(settings.autoReleaseHour)}
                   onChange={(e) => onUpdateSettings({ autoReleaseHour: Number(e.target.value) })}
                 >
@@ -617,7 +622,7 @@ export function RemindersView({
               <select
                 id="rules-max-juz"
                 className="select"
-                disabled={!isAdmin}
+                disabled={!canEditRules}
                 value={settings.maxJuzPerUser === null ? 'none' : String(settings.maxJuzPerUser)}
                 onChange={(e) =>
                   onUpdateSettings({
@@ -643,7 +648,7 @@ export function RemindersView({
                 <input
                   type="checkbox"
                   aria-label="Notifications sur téléphone"
-                  disabled={!isAdmin}
+                  disabled={!canEditRules}
                   checked={settings.pushRemindersEnabled}
                   onChange={(e) => onUpdateSettings({ pushRemindersEnabled: e.target.checked })}
                 />
@@ -730,7 +735,7 @@ export function RemindersView({
                   </label>
                   <select
                     id="rules-hour"
-                    className="select"
+                        disabled={!canEditRules}
                     value={String(settings.reminderHour)}
                     onChange={(e) => onUpdateSettings({ reminderHour: Number(e.target.value) })}
                   >
@@ -745,7 +750,7 @@ export function RemindersView({
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
-                  disabled={autoRunBusy}
+                  disabled={autoRunBusy || preview}
                   onClick={onTriggerAutoReminders}
                 >
                   <Send size={14} />

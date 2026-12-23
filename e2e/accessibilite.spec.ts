@@ -67,4 +67,11 @@ test('clavier : la fenêtre garde le focus, Échap ferme et rend le focus', asyn
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
+
+  await page.goto('/');
+  const create = page.getByRole('button', { name: 'Créer un Khatm' });
+  await create.click();
+  await expect(page.getByLabel('Nom du Khatm')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(create).toBeFocused();
 });

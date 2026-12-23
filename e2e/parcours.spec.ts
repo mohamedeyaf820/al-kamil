@@ -88,6 +88,21 @@ test.describe('Lire et valider', () => {
   });
 });
 
+test('vendredi : confirmer un juz et en libérer un autre', async ({ page, mock }) => {
+  await page.clock.setFixedTime(new Date('2026-12-25T10:30:00Z'));
+  await page.goto(KHATM);
+  await expect(page.getByText(/Peux-tu terminer avant/)).toBeVisible();
+  await expect(page.getByText(/tu peux les libérer pour prévenir/)).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(/[{}]|undefined/);
+  if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/vendredi-${page.viewportSize()!.width}.png` });
+  const row = (n: number) => page.locator('.action-card-row').filter({ hasText: `Juz ${n}` });
+  await row(4).getByRole('button').first().click();
+  await expect.poll(() => juz(mock, 4).friday_confirmed).toBe(true);
+  await row(5).getByRole('button').last().click();
+  await expect.poll(() => juz(mock, 5)).toMatchObject({ user_id: null, released_for_help: true });
+  await expect(page.getByText(/Peux-tu terminer avant/)).toBeHidden();
+});
+
 test.describe('Administrer un Khatm', () => {
   test.beforeEach(({ page }) => { page.on('dialog', (d) => void d.accept()); });
 
@@ -143,6 +158,12 @@ test.describe('Administrer un Khatm', () => {
     await page.getByRole('group', { name: 'Simulateur de jour' }).getByRole('button', { name: 'Ven' }).click();
     await expect(page.getByText('Aperçu du vendredi')).toBeVisible();
     await expect(btn(page, 'Tous les membres')).toBeHidden();
+    await expect(btn(page, 'Reprendre')).toBeDisabled();
+    await expect(btn(page, 'Pause')).toBeDisabled();
+    await expect(btn(page, '14 j')).toBeDisabled();
+    await expect(page.getByRole('checkbox', { name: 'Rappels automatiques' })).toBeDisabled();
+    await page.getByText('Heure d’envoi et derniers envois').click();
+    await expect(btn(page, 'Envoyer les rappels du jour')).toBeDisabled();
     await tab(page, /30 juz/).click();
     await expect(page.getByText(/Peux-tu terminer avant/)).toBeHidden();
     await expect(page.getByText('Jour de rappel', { exact: true })).toBeVisible();
@@ -156,6 +177,7 @@ test.describe('Groupes', () => {
     await drawer(page).getByLabel('Nom du Khatm').fill('Khatm du quartier');
     await btn(page, 'Créer ce Khatm').click();
     await expect(page.getByRole('heading', { name: 'Khatm du quartier' })).toBeVisible();
+    await expect(page).toHaveURL(/khatm=c-3/);
     expect(mock.db.kamil_communities).toHaveLength(3);
   });
 
@@ -167,11 +189,13 @@ test.describe('Groupes', () => {
     await page.getByLabel(/Rejoindre par code/).fill('AMIS99');
     await btn(page, 'Rejoindre').click();
     await expect(page.getByRole('heading', { name: 'Khatm des amis' }).first()).toBeVisible();
+    await expect(page).toHaveURL(/khatm=c-9/);
   });
 
   test('rejoindre par lien d’invitation', async ({ page }) => {
     await page.goto('/?join=AMIS99');
     await expect(page.getByRole('heading', { name: 'Khatm des amis' }).first()).toBeVisible();
+    await expect(page).toHaveURL(/khatm=c-9/);
     expect(page.url()).not.toContain('join=');
   });
 
